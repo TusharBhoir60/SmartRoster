@@ -9,12 +9,13 @@ Mark complete only after gate evidence. See CURRENT_STATE.md and SESSION_LOG.md 
 - [x] P1d: pure impact simulator and backup eligibility/combined plan (T17,T18); seed witness and generated result T01; benchmark T31; gate.
 - [x] P2: physical schema, migrations, seed, isolated workspace CRUD, CAS transactions, snapshots (T02,T20–T26,T29 service tests); gate.
 - [x] P3: master data/config, five matrix views, generation/edit/coverage/conflicts (T28,T29); gate.
-- [ ] P4: preview, leave-alone and combined save, locks, publish/revision, end-to-end tests (T17–T25); gate.
-- [ ] P5a: independent code audit and regression fixes; complete applicable T01–T33, typecheck/lint/build and benchmark.
-- [ ] P5b: public deployment with owner authorization, fresh-session smoke, README eight answers, approach note, env example, GitHub.
+- [x] P4: preview, leave-alone and combined save, locks, publish/revision, end-to-end tests (T17–T25); gate.
+- [x] P5a local gate passed. Independent review, corrections, hardening replay, typecheck, lint, production build and benchmark completed. Hosted T30 remains below.
+- [x] P5b local materials. README with eight answers, setup and verification, approach note, environment example, deployment/rollback handoff and smoke script completed.
+- [ ] P5b hosted gate. Owner-authorized projects, migrations, capacity, scheduled cleanup, public app, two-profile smoke and accessible GitHub source.
 - [ ] P5c: owner video 3–5 min, LinkedIn, verified links/recipient and submission.
 
-- [ ] PDF compliance: record A01–A18 evidence and submission checklist in `docs/15_ASSESSMENT_COMPLIANCE.md`; T32/T33 verified in P4/P5.
+- [x] A01–A18 local assessment evidence reconciled with the frozen checklist. T32/T33 passed in Chrome. [Item matrix](ASSESSMENT_EVIDENCE.md) · [Submission checklist and open external items](../../docs/20_RELEASE_REPORT.md#submission-checklist)
 
 Optional only if gates on track: CSV, deeper repair, advanced fairness, alternate plan comparisons, detailed version history UI. Record deferred work explicitly.
 
@@ -42,3 +43,19 @@ Reproduce via `npm test`. Source files are under `src/engine/`, with fictional c
 
 - T28 covers A01, A02, A04, A09, A10 and A14 in the browser. It generated a persisted 32-person roster, checked all five perspectives, inspected lead grouping, multi-person coverage, employee exclusions and a month switch, then reloaded.
 - T20/T29 covers A06, A08, A11, A13, A15 and A18 in the browser. It created a pod and employee, saved a flexible off swap and authorized assignment, and reloaded a persisted daily minimum shortage. The configuration screens also expose all calendar modes, holiday and availability events, weekday minimums and optional exclusive windows.
+
+## P4 assessment evidence
+
+A01–A18 evidence and the remaining submission requirements are recorded in [ASSESSMENT_EVIDENCE.md](ASSESSMENT_EVIDENCE.md). T32 and T33 passed in Chrome against the production build. Final local gates passed. Public release verification and candidate-owned deliverables remain open.
+
+## P5 independent review and corrections
+
+- [x] Rerun the local test gates and audit A01–A18 on checkpoint `8dff55e`. [Report and reproduction steps](../../docs/16_ENGINEERING_AUDIT.md).
+- [x] Correct EA-01 and EA-02 and verify the release-blocking regressions.
+- [x] Correct EA-03–EA-05 and verify the full local correction gate with updated A01–A18 evidence. [Resolution and results](../../docs/17_AUDIT_RESOLUTION.md).
+- [x] Independently replay EA-01–EA-05 on `33e24fc` and rerun the complete local gate.
+- [x] Measure dense previews and review public admission and retention. [Release verification and findings](../../docs/18_RELEASE_VERIFICATION.md).
+- [x] Resolve RV-02 with a bounded ranking budget and a concurrent second-session check. Correct RV-01 Add preview parity.
+- [x] Verify total admission and storage limits and the public demo retirement policy.
+
+The targeted local hardening gate passed. Verify provider settings, agree the demo maintenance window and obtain deployment authorization before public smoke. [Hardening report](../../docs/19_RELEASE_HARDENING.md)
