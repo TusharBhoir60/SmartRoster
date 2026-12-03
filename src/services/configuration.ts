@@ -5,7 +5,7 @@ import { employed } from "../engine/availability";
 import { employeeSchema } from "../engine/schemas";
 import { masterSchema } from "../lib/contracts";
 import type { MasterChange, WorkspaceConfig } from "../lib/contracts";
-import { json, optionalJson, overrideScope, readConfiguration, readKnownGuards, storeOverride } from "./config-store";
+import { json, optionalJson, overrideScope, readConfiguration, readKnownGuards, rethrowRecordCollision, storeHoliday, storeOverride } from "./config-store";
 import type { DbTransaction } from "./config-store";
 import { invalid, notFound, ServiceError } from "./errors";
 import { readWorkspace, writeWorkspace } from "./workspace";
@@ -100,27 +100,29 @@ async function saveRecord(tx: DbTransaction, workspace: Workspace, change: Maste
     }
     case "override":
       if (change.remove) {
+        const key = change.original ?? change.record;
         checkUpdated((await tx.coverageOverride.deleteMany({
-          where: { workspaceId, scopeKey: overrideScope(change.record), date: change.record.date, brandId: change.record.brandId },
+          where: { workspaceId, scopeKey: overrideScope(key), date: key.date, brandId: key.brandId },
         })).count);
-      } else await storeOverride(tx, workspaceId, change.record);
+      } else await storeOverride(tx, workspaceId, change.record, change.original, true);
       break;
     case "holiday":
-      if (change.remove) checkUpdated((await tx.holiday.deleteMany({ where: { workspaceId, date: change.record.date } })).count);
-      else await tx.holiday.upsert({ where: { workspaceId_date: { workspaceId, date: change.record.date } },
-        create: { ...change.record, workspaceId }, update: { label: change.record.label } });
+      if (change.remove) checkUpdated((await tx.holiday.deleteMany({ where: { workspaceId, date: change.originalDate ?? change.record.date } })).count);
+      else await storeHoliday(tx, workspaceId, change.record, change.originalDate);
       break;
     case "groups":
       await tx.workspace.update({ where: { id: workspaceId }, data: { incompatibleGroups: json(change.record) } });
       workspace.incompatibleGroups = change.record;
       break;
     case "guard": {
-      const { employeeId, date, plannedStatus } = change.record;
+      const { employeeId, date } = change.record;
       const person = await tx.employee.findUnique({ where: { workspaceId_id: { workspaceId, id: employeeId } } });
       if (!person) return notFound();
       if (!employed(employeeSchema.parse(person), date)) invalid("Known context must be within the employee's effective employment dates.");
-      await tx.guardStatus.upsert({ where: { workspaceId_employeeId_date: { workspaceId, employeeId, date } },
-        create: { workspaceId, ...change.record }, update: { plannedStatus } });
+      if (change.original) checkUpdated((await tx.guardStatus.updateMany({
+        where: { workspaceId, ...change.original }, data: change.record,
+      })).count);
+      else await tx.guardStatus.create({ data: { workspaceId, ...change.record } });
       break;
     }
   }
@@ -134,5 +136,5 @@ export function updateConfiguration(db: PrismaClient, token: string | undefined,
     const id = await saveRecord(tx, workspace, parsed.data);
     await assertConfiguration(tx, workspace);
     return { revision: workspace.revision, id };
-  });
+  }).catch(rethrowRecordCollision);
 }

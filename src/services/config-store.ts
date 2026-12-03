@@ -1,7 +1,8 @@
 import { Prisma } from "../generated/prisma/client";
 import type { Workspace } from "../generated/prisma/client";
-import type { Configuration, CoverageOverride, Guard, PlanningInput } from "../engine";
+import type { Configuration, CoverageOverride, CoverageOverrideKey, Guard, Holiday, PlanningInput } from "../engine";
 import { configurationSchema } from "../engine/schemas";
+import { notFound, ServiceError } from "./errors";
 
 export type DbTransaction = Prisma.TransactionClient;
 
@@ -10,7 +11,7 @@ export function json(value: unknown): Prisma.InputJsonValue {
 }
 
 export const optionalJson = (value: unknown) => value == null ? Prisma.DbNull : json(value);
-export const overrideScope = (value: CoverageOverride) => value.brandProcessId ? "process:" + value.brandProcessId : "brand:" + value.brandId;
+export const overrideScope = (value: CoverageOverrideKey) => value.brandProcessId ? "process:" + value.brandProcessId : "brand:" + value.brandId;
 
 export async function seedConfiguration(tx: DbTransaction, workspaceId: string, seed: PlanningInput) {
   await tx.pod.createMany({ data: seed.pods.map(row => ({ ...row, workspaceId, leadEmployeeId: null })) });
@@ -64,10 +65,38 @@ export async function readKnownGuards(tx: DbTransaction, workspaceId: string, st
   return rows.map(row => ({ ...row, source: "KNOWN" }));
 }
 
-export async function storeOverride(tx: DbTransaction, workspaceId: string, override: CoverageOverride) {
+export async function storeOverride(tx: DbTransaction, workspaceId: string, override: CoverageOverride,
+  original?: CoverageOverrideKey, createOnly = false) {
+  const { date } = override;
   const scopeKey = overrideScope(override);
   const fields = { brandId: override.brandId, brandProcessId: override.brandProcessId ?? null,
     isOpen: override.isOpen ?? null, minimum: override.minimum ?? null };
-  await tx.coverageOverride.upsert({ where: { workspaceId_scopeKey_date: { workspaceId, scopeKey, date: override.date } },
-    create: { ...fields, workspaceId, scopeKey, date: override.date }, update: fields });
+  if (original) {
+    const updated = await tx.coverageOverride.updateMany({
+      where: { workspaceId, scopeKey: overrideScope(original), date: original.date, brandId: original.brandId },
+      data: { ...fields, scopeKey, date },
+    });
+    if (updated.count !== 1) notFound();
+  } else if (createOnly) {
+    await tx.coverageOverride.create({ data: { ...fields, workspaceId, scopeKey, date } });
+  } else {
+    await tx.coverageOverride.upsert({ where: { workspaceId_scopeKey_date: { workspaceId, scopeKey, date } },
+      create: { ...fields, workspaceId, scopeKey, date }, update: fields });
+  }
+}
+
+export async function storeHoliday(tx: DbTransaction, workspaceId: string, holiday: Holiday, originalDate?: string) {
+  if (originalDate) {
+    const updated = await tx.holiday.updateMany({ where: { workspaceId, date: originalDate }, data: holiday });
+    if (updated.count !== 1) notFound();
+  } else {
+    await tx.holiday.create({ data: { ...holiday, workspaceId } });
+  }
+}
+
+export function rethrowRecordCollision(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    throw new ServiceError("VALIDATION_FAILED", "A record already exists at that date and scope or has the same unique value.");
+  }
+  throw error;
 }

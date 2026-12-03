@@ -29,9 +29,9 @@ export const allocationSchema = z.object({
   exclusiveStartMinute: int(0, 1439).nullish(), exclusiveEndMinute: int(1, 1440).nullish(),
   incompatibilityGroup: id.nullish(),
 });
-export const overrideSchema = z.object({
-  brandId: id, brandProcessId: id.nullish(), date, isOpen: z.boolean().optional(), minimum: int(0).optional(),
-});
+export const overrideKeySchema = z.object({ brandId: id, brandProcessId: id.nullish(), date });
+export const overrideSchema = overrideKeySchema.extend({ isOpen: z.boolean().optional(), minimum: int(0).optional() });
+export const holidaySchema = z.object({ date, label });
 export const availabilitySchema = z.object({
   id, employeeId: id, startDate: date, endDateExclusive: date,
   type: z.enum(["LEAVE", "COMP_OFF", "EMPLOYEE_HOLIDAY", "UNAVAILABLE"]),
@@ -64,7 +64,7 @@ export const configurationSchema = z.object({
     minimum: int(0).nullish(), weekdayMinimums: weekdayMinimums.nullish(),
   }), 3000),
   overrides: list(overrideSchema, 10_000),
-  holidays: list(z.object({ date, label }), 2000),
+  holidays: list(holidaySchema, 2000),
   availability: list(availabilitySchema, 10_000),
   allocations: list(allocationSchema, 10_000),
   incompatibleGroups: list(z.tuple([id, id]), 1000),
@@ -82,7 +82,8 @@ export const planningInputSchema = configurationSchema.extend({
 export const backupSelectionSchema = z.object({ employeeId: id, brandProcessId: id, date });
 export const proposedChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("AVAILABILITY"), event: availabilitySchema, acknowledgeLocks: z.boolean().optional() }),
-  z.object({ type: z.literal("COVERAGE_OVERRIDE"), override: overrideSchema }),
+  z.object({ type: z.literal("COVERAGE_OVERRIDE"), override: overrideSchema, original: overrideKeySchema.optional(), createOnly: z.boolean().optional() }),
+  z.object({ type: z.literal("HOLIDAY"), holiday: holidaySchema, originalDate: date.optional() }),
   z.object({ type: z.literal("ALLOCATION"), allocation: allocationSchema, acknowledgeLocks: z.boolean().optional() }),
   z.object({ type: z.literal("OFF_SWAP"), employeeId: id, from: date, to: date }),
   z.object({ type: z.literal("ASSIGN_BACKUP"), selection: backupSelectionSchema }),

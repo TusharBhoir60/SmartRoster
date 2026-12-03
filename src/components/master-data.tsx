@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import type { Configuration, Guard } from "../engine";
-import type { MasterChange, WorkspaceConfig } from "../lib/contracts";
+import type { ChangePreview, MasterChange, WorkspaceConfig } from "../lib/contracts";
 import { asRequestError, ErrorNotice } from "./ui";
 import type { RequestError } from "./ui";
 
@@ -193,11 +193,17 @@ function readField(form: FormData, spec: Field): unknown {
   return raw || undefined;
 }
 
-export function MasterData({ page, data, onSave, onReset }: {
-  page: SetupPage; data: WorkspaceConfig; onSave: (change: unknown) => Promise<void>; onReset: () => Promise<void>;
+export function MasterData({ page, data, onSave, onPreviewCalendar, onReset }: {
+  page: SetupPage; data: WorkspaceConfig; onSave: (change: unknown) => Promise<void>;
+  onPreviewCalendar?: (change: object) => Promise<ChangePreview>; onReset: () => Promise<void>;
 }) {
   const [kind, setKind] = useState(tabs[page][0].id);
   const [picked, setPicked] = useState<string | null>(null);
+  const [editor, changeEditor] = useState(0);
+  function openRecord(key: string | null) {
+    setPicked(key);
+    changeEditor(previous => previous + 1);
+  }
   const [search, setSearch] = useState("");
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<RequestError | null>(null);
@@ -208,7 +214,7 @@ export function MasterData({ page, data, onSave, onReset }: {
   return <>
     <section className="panel master-panel">
       <div className="segmented resource-tabs" aria-label="Configuration sections">{tabs[page].map(tab => <button key={tab.id}
-        aria-pressed={kind === tab.id} onClick={() => { setKind(tab.id); setPicked(null); setSearch(""); }}>{tab.name}</button>)}</div>
+        aria-pressed={kind === tab.id} onClick={() => { setKind(tab.id); openRecord(null); setSearch(""); }}>{tab.name}</button>)}</div>
       <div className="master-columns">
         <div className="record-pane">
           <div className="panel-heading"><h2>{section.name}</h2><span className="muted">{rows.length}</span></div>
@@ -217,14 +223,15 @@ export function MasterData({ page, data, onSave, onReset }: {
           <div className="record-list">{visible.map(row => {
             const [primary, secondary] = rowText(kind, row, data.config);
             const key = recordKey(kind, row);
-            return <button key={key} className="record-row" aria-pressed={key === picked} onClick={() => setPicked(key)}>
+            return <button key={key} className="record-row" aria-pressed={key === picked} onClick={() => openRecord(key)}>
               <span><strong>{primary}</strong><small>{secondary}</small></span><span><span className="sr-only">Edit</span><span aria-hidden="true">›</span></span>
             </button>;
           })}{visible.length === 0 && <p className="muted">No matching records.</p>}</div>
-          {kind !== "groups" && <button className="button secondary" onClick={() => setPicked(null)}>New {section.singular}</button>}
+          {kind !== "groups" && <button className="button secondary" onClick={() => openRecord(null)}>New {section.singular}</button>}
         </div>
-        <RecordForm key={kind + "-" + (picked ?? "new")} kind={kind} singular={section.singular}
-          selected={kind === "groups" ? rows[0] : selected} data={data} onSave={onSave}/>
+        <RecordForm key={kind + "-" + editor} kind={kind} singular={section.singular}
+          selected={kind === "groups" ? rows[0] : selected} data={data} onSave={onSave}
+          onPreviewCalendar={onPreviewCalendar} onCalendarKeyChange={setPicked}/>
       </div>
     </section>
     {page === "Settings" && <section className="panel reset-panel">
@@ -238,8 +245,9 @@ export function MasterData({ page, data, onSave, onReset }: {
   </>;
 }
 
-function RecordForm({ kind, singular, selected, data, onSave }: {
+function RecordForm({ kind, singular, selected, data, onSave, onPreviewCalendar, onCalendarKeyChange }: {
   kind: Kind; singular: string; selected?: Value; data: WorkspaceConfig; onSave: (change: unknown) => Promise<void>;
+  onPreviewCalendar?: (change: object) => Promise<ChangePreview>; onCalendarKeyChange: (key: string | null) => void;
 }) {
   const record = selected ?? defaults(kind, data.asOfDate);
   const [brandId, setBrandId] = useState(String(record.brandId ?? ""));
@@ -248,25 +256,45 @@ function RecordForm({ kind, singular, selected, data, onSave }: {
   const [busy, setBusy] = useState(false);
   const specs = fields(kind, data.config, record, brandId);
   const formId = useId();
+  const [calendarReview, setCalendarReview] = useState<ChangePreview | null>(null);
+  const calendar = kind === "holiday" || kind === "override";
+  const originalDate = kind === "holiday" ? selected?.date : undefined;
+  const original = !selected ? undefined : kind === "override" ? {
+    brandId: selected.brandId, brandProcessId: selected.brandProcessId, date: selected.date,
+  } : kind === "guard" ? { employeeId: selected.employeeId, date: selected.date } : undefined;
+  const formValues = (form: FormData) => Object.fromEntries(specs.map(spec => [spec.key, readField(form, spec)]));
+
+  async function previewCalendar(form: HTMLFormElement) {
+    if (!onPreviewCalendar || !form.reportValidity()) return;
+    setBusy(true); setError(null); setCalendarReview(null);
+    try {
+      const value = formValues(new FormData(form));
+      const proposal = kind === "holiday" ? { type: "HOLIDAY", holiday: value, originalDate } :
+        { type: "COVERAGE_OVERRIDE", override: value, original, createOnly: !selected };
+      setCalendarReview(await onPreviewCalendar(proposal));
+    } catch (err) { setError(asRequestError(err)); }
+    finally { setBusy(false); }
+  }
 
   async function save(form: FormData, remove = false) {
-    setBusy(true); setError(null); setFeedback("");
+    setBusy(true); setError(null); setFeedback(""); setCalendarReview(null);
     try {
-      const value = remove ? { ...record } : Object.fromEntries(specs.map(spec => [spec.key, readField(form, spec)]));
-      const change = { kind, id: typeof record.id === "string" ? record.id : undefined,
+      const value = remove ? { ...record } : formValues(form);
+      const change = { kind, id: typeof record.id === "string" ? record.id : undefined, original, originalDate,
         record: kind === "groups" ? value.pairs : value, remove: remove || undefined };
       await onSave(change);
+      if (selected && (calendar || kind === "guard")) onCalendarKeyChange(remove ? null : recordKey(kind, value));
       setFeedback(remove ? "Record removed." : selected ? "Changes saved." : "Record added.");
     } catch (err) { setError(asRequestError(err)); }
     finally { setBusy(false); }
   }
-  return <div className="record-form-wrap"><form className="record-form" action={save} aria-label={selected ? "Edit " + singular : "Add " + singular}>
+  return <div className="record-form-wrap"><form className="record-form" action={save} onChange={() => setCalendarReview(null)} aria-label={selected ? "Edit " + singular : "Add " + singular}>
     <div><h2>{selected ? "Edit " : "Add "}{singular}</h2>
       {kind === "allocation" && <p className="muted">Use an end date to stop an authorization while keeping its history.</p>}
       {kind === "guard" && <p className="muted">Record verified status for dates before a month when no adjacent published roster exists.</p>}
       {kind === "override" && <p className="muted">Choose an operating status, a minimum, or both. Leave the process blank to apply the override to the brand.</p>}
     </div>
-    <div className="field-grid">
+    <fieldset className="field-grid" disabled={busy}>
       {specs.map(spec => {
         const text = valueText(record[spec.key], spec.type);
         const helpId = spec.help ? formId + "-" + spec.key : undefined;
@@ -285,12 +313,18 @@ function RecordForm({ kind, singular, selected, data, onSave }: {
                 maxLength={spec.key === "note" ? 1000 : 240} />}
           {spec.help && <small id={helpId}>{spec.help}</small>}</label>;
       })}
-    </div>
+    </fieldset>
     <div className="action-buttons">
       <button className="button primary" type="submit" disabled={busy}>{selected ? "Save changes" : "Add " + singular}</button>
-      {selected && (kind === "override" || kind === "holiday") && <button className="button secondary" type="button"
+      {calendar && onPreviewCalendar && <button className="button secondary" type="button" disabled={busy}
+        onClick={event => { if (event.currentTarget.form) void previewCalendar(event.currentTarget.form); }}>Preview roster impact</button>}
+      {selected && calendar && <button className="button secondary" type="button"
         disabled={busy} onClick={() => { void save(new FormData(), true); }}>Remove {singular}</button>}
     </div>
+    {calendarReview && <div role="status" className="muted">
+      <p data-testid="calendar-preview-missing">{calendarReview.baselineMetrics.missingHeadcount} → {calendarReview.candidateMetrics.missingHeadcount} missing slots</p>
+      <p>{calendarReview.affectedResponsibilities.length} affected process days in {calendarReview.binding.month}.</p>
+    </div>}
     {feedback && <p className="success-text" role="status">{feedback}</p>}
     <ErrorNotice error={error}/>
   </form></div>;

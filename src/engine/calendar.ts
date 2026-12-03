@@ -1,6 +1,6 @@
 import { weekday } from "./dates";
 import type { BusinessDate } from "./dates";
-import type { Brand, BrandProcess, Configuration, CoverageOverride, Demand } from "./types";
+import type { Brand, BrandProcess, Configuration, CoverageOverrideKey, Demand } from "./types";
 import { groupBy, keyOf } from "./conflicts";
 
 export function activeOn(date: BusinessDate, range: { validFrom: string; validTo?: string | null }): boolean {
@@ -17,7 +17,7 @@ export function calendarIndex(config: Configuration) {
   };
 }
 
-export function overrideKey(rule: CoverageOverride): string {
+export function overrideKey(rule: CoverageOverrideKey): string {
   return keyOf(rule.brandId, rule.brandProcessId ?? null, rule.date);
 }
 

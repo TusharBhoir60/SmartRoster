@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { exclusions } from "../engine/availability";
+import { employed, exclusions } from "../engine/availability";
 import { activeOn } from "../engine/calendar";
 import { keyOf } from "../engine/conflicts";
 import { monthDates, weekday } from "../engine/dates";
@@ -27,6 +27,26 @@ function statusTokens(entry: RosterEntry, config: Configuration) {
     entry.plannedStatus === "NON_WORKING" ? ["NW", "Nonworking"] : events.length ? null :
       entry.assignments.length ? ["W", "Working"] : ["W", "Idle working day"];
   return [...(planned ? [planned] : []), ...events.map(event => availabilityTokens[event] ?? ["U", event])];
+}
+
+const shortDate = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
+
+function leadForPeriod(view: RosterView, podId: string, dates: string[]): string {
+  const periods: { name: string; from: string; to: string }[] = [];
+  for (const date of dates) {
+    const config = view.historical && date < view.asOfDate ? view.historical : view.config;
+    const pod = config.pods.find(row => row.id === podId);
+    const lead = pod?.active !== false && config.employees.find(
+      person => person.id === pod?.leadEmployeeId && person.podId === podId && employed(person, date));
+    const name = lead ? lead.name : "Unassigned";
+    const current = periods.at(-1);
+    if (current?.name === name) current.to = date;
+    else periods.push({ name, from: date, to: date });
+  }
+  if (periods.length === 1) return periods[0].name;
+  const display = (date: string) => shortDate.format(new Date(date + "T00:00:00Z"));
+  return periods.map(({ name, from, to }) =>
+    name + " (" + display(from) + (to === from ? "" : "–" + display(to)) + ")").join(" · ");
 }
 
 export function RosterGrid({ view, onEdit, onChangeRequest }: {
@@ -97,7 +117,7 @@ export function RosterGrid({ view, onEdit, onChangeRequest }: {
         <tbody>{employeeView ? employeeRows.map((person, index) => {
           const pod = config.pods.find(row => row.id === person.podId);
           const newGroup = perspective === "Pod" && employeeRows[index - 1]?.podId !== person.podId;
-          return <EmployeeRows key={person.id} group={newGroup ? `${pod?.name ?? person.podId} · Lead: ${pod?.leadEmployeeId ? personName(pod.leadEmployeeId) : "Unassigned"}` : undefined}
+          return <EmployeeRows key={person.id} group={newGroup ? `${pod?.name ?? person.podId} · Lead: ${leadForPeriod(view, person.podId, dates)}` : undefined}
             person={person} podName={pod?.name} dates={dates} view={view} entries={entries} select={setSelected} />;
         }) : coverageRows.map((responsibility, index) => {
           const groupId = perspective === "Brand" ? responsibility.brandId : responsibility.processId;
