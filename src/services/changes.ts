@@ -1,0 +1,143 @@
+import { randomUUID } from "node:crypto";
+import type { PrismaClient, RosterRun, Workspace } from "../generated/prisma/client";
+import { applyCombinedBackups, simulateChange } from "../engine";
+import type { BackupSelection, PlanningInput, RosterPlan } from "../engine";
+import { changeSchema, selectionSchema } from "../lib/contracts";
+import type { Change, ChangePreview, RosterBase } from "../lib/contracts";
+import { storeOverride } from "./config-store";
+import type { DbTransaction } from "./config-store";
+import { assertConfiguration } from "./configuration";
+import { invalid, notFound, ServiceError, stale } from "./errors";
+import { binding, evaluate } from "./roster";
+import { planningContext, readPlan, readRosterMonth, storeDraft, summarize, withKnownGuards } from "./roster-store";
+import { readWorkspace, writeWorkspace } from "./workspace";
+
+function parseChange(value: unknown): Change {
+  const parsed = changeSchema.safeParse(value);
+  if (!parsed.success) return invalid("Check the fields for the proposed change.");
+  return parsed.data;
+}
+
+async function openChange(tx: DbTransaction, workspace: Workspace, request: RosterBase, change: Change) {
+  const roster = await readRosterMonth(tx, workspace.id, request.month);
+  const run = roster?.draft ?? roster?.published ?? null;
+  if (!run || run.id !== request.baseRunId) return stale();
+
+  const input = await planningContext(tx, workspace, request.month, run);
+  const plan = withKnownGuards(readPlan(run), input);
+  if (change.type === "AVAILABILITY") {
+    change = { ...change, event: { ...change.event, id: randomUUID() } };
+  }
+  if (change.type === "ALLOCATION") {
+    const id = change.allocation.id;
+    if (id === "new") change = { ...change, allocation: { ...change.allocation, id: randomUUID() } };
+    else if (!input.allocations.some(row => row.id === id)) return notFound();
+  }
+  return { change, input, plan, run };
+}
+
+function unlock(plan: RosterPlan, input: PlanningInput, run: RosterRun, change: Extract<Change, { type: "UNLOCK" }>) {
+  if (run.status !== "DRAFT" || change.date < input.asOfDate) {
+    throw new ServiceError("VALIDATION_FAILED", "Only future dates in the current draft can be unlocked.");
+  }
+  const revised = structuredClone(plan);
+  const rows = revised.entries.filter(row => row.date === change.date && row.employeeId === change.employeeId);
+  if (rows.length !== 1) return notFound();
+  const row = rows[0];
+  if (change.brandProcessId) {
+    const work = row.assignments.find(item => item.brandProcessId === change.brandProcessId);
+    if (!work?.locked) return invalid("Select a locked assignment.");
+    delete work.locked;
+  } else {
+    if (!row.locked) return invalid("Select a locked daily status.");
+    delete row.locked;
+  }
+  const base = input.baseline ? structuredClone(input.baseline) : undefined;
+  const baselineRow = base?.entries.find(item => item.date === row.date && item.employeeId === row.employeeId);
+  if (baselineRow) {
+    if (change.brandProcessId) {
+      const work = baselineRow.assignments.find(item => item.brandProcessId === change.brandProcessId);
+      if (work) delete work.locked;
+    } else delete baselineRow.locked;
+  }
+  return { plan: revised, input: { ...input, baseline: base } };
+}
+
+function simulate(plan: RosterPlan, input: PlanningInput, change: Exclude<Change, { type: "UNLOCK" }>) {
+  const result = simulateChange(plan, change, input);
+  if (!result.ok) throw new ServiceError("VALIDATION_FAILED", "Review the proposed change.", result.errors);
+  return result.impact;
+}
+
+export function previewChange(db: PrismaClient, token: string | undefined, value: RosterBase, proposed: unknown): Promise<ChangePreview> {
+  const request = binding(value);
+  const change = parseChange(proposed);
+  return readWorkspace(db, token, async (tx, workspace) => {
+    if (workspace.revision !== request.revision) return stale();
+    const opened = await openChange(tx, workspace, request, change);
+    if (opened.change.type === "UNLOCK") {
+      unlock(opened.plan, opened.input, opened.run, opened.change);
+      const metrics = evaluate(opened.plan, opened.input).validation.metrics;
+      return { binding: request, safeToResolve: true, requiresLockAcknowledgement: false, baselineMetrics: metrics,
+        candidateMetrics: metrics, affectedResponsibilities: [], newConflicts: [], resolvedConflicts: [],
+        persistentConflicts: [], backups: [], suggestedSelections: [] };
+    }
+    const impact = simulate(opened.plan, opened.input, opened.change);
+    return { binding: request, safeToResolve: impact.proposedResolution.validation.publishable,
+      requiresLockAcknowledgement: impact.requiresLockAcknowledgement, baselineMetrics: impact.baseline.metrics,
+      candidateMetrics: impact.candidate.metrics,
+      affectedResponsibilities: impact.affectedResponsibilities, newConflicts: impact.newConflicts,
+      resolvedConflicts: impact.resolvedConflicts, persistentConflicts: impact.persistentConflicts,
+      backups: impact.backups, suggestedSelections: impact.proposedResolution.selections };
+  });
+}
+
+async function storeChange(tx: DbTransaction, workspaceId: string, change: Exclude<Change, { type: "UNLOCK" }>) {
+  if (change.type === "AVAILABILITY") await tx.availability.create({ data: { ...change.event, workspaceId } });
+  if (change.type === "COVERAGE_OVERRIDE") await storeOverride(tx, workspaceId, change.override);
+  if (change.type === "ALLOCATION") {
+    const data = { ...change.allocation, validTo: change.allocation.validTo ?? null,
+      exclusiveStartMinute: change.allocation.exclusiveStartMinute ?? null, exclusiveEndMinute: change.allocation.exclusiveEndMinute ?? null,
+      incompatibilityGroup: change.allocation.incompatibilityGroup ?? null };
+    await tx.allocation.upsert({ where: { workspaceId_id: { workspaceId, id: data.id } },
+      create: { ...data, workspaceId }, update: data });
+  }
+}
+
+export function commitChange(db: PrismaClient, token: string | undefined, value: RosterBase, proposed: unknown, selections: unknown = []) {
+  const request = binding(value);
+  const change = parseChange(proposed);
+  const picked = selectionSchema.array().max(200).safeParse(selections);
+  if (!picked.success) return invalid("Invalid backup selections.");
+  return writeWorkspace(db, token, request.revision, async (tx, workspace) => {
+    const opened = await openChange(tx, workspace, request, change);
+    let plan: RosterPlan;
+    let input: PlanningInput;
+    if (opened.change.type === "UNLOCK") {
+      if (picked.data.length) return invalid("Unlock the draft item before selecting backups.");
+      ({ plan, input } = unlock(opened.plan, opened.input, opened.run, opened.change));
+    } else {
+      const impact = simulate(opened.plan, opened.input, opened.change);
+      if (impact.requiresLockAcknowledgement && picked.data.length) {
+        throw new ServiceError("VALIDATION_FAILED", "Acknowledge the affected future assignment locks before saving backups.");
+      }
+      // The changed facts and revised roster are staged in the same transaction.
+      await storeChange(tx, workspace.id, opened.change);
+      const configuration = await assertConfiguration(tx, workspace);
+      input = { ...impact.candidateInput, ...configuration, revision: workspace.revision };
+      plan = impact.candidatePlan;
+      if (picked.data.length) {
+        const allowed = new Set(impact.backups.map(item => JSON.stringify([item.gap.date, item.gap.brandProcessId])));
+        if (picked.data.some(item => !allowed.has(JSON.stringify([item.date, item.brandProcessId])))) {
+          return invalid("Select coverage for a gap affected by this change.");
+        }
+        const result = applyCombinedBackups(plan, picked.data satisfies BackupSelection[], input);
+        if (!result.ok) throw new ServiceError("VALIDATION_FAILED", "The selected backups cannot be applied together.", result.errors);
+        plan = result.plan;
+      }
+    }
+    const assessment = evaluate(plan, input);
+    const run = await storeDraft(tx, workspace, input, plan, opened.run, assessment.outcome);
+    return { revision: workspace.revision, run: summarize(run)!, report: assessment.validation };
+  });
+}
