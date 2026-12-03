@@ -7,7 +7,7 @@ import { commitChange, previewChange } from "../../src/services/changes";
 import { getConfiguration, updateConfiguration } from "../../src/services/configuration";
 import { generateMonth, getRoster, publishMonth } from "../../src/services/roster";
 import { createWorkspace, resetWorkspace } from "../../src/services/workspace";
-import { allocation, tiny } from "../fixtures/tiny";
+import { allocation, target as releaseDate, tiny } from "../fixtures/tiny";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a migrated, isolated local smartroster_test database.");
@@ -266,4 +266,142 @@ it("T23 requires explicit acknowledgement to replace future locked work during a
   const after = await getRoster(db, token, month);
   expect(work(after, "E05", date)?.assignments).toEqual([]);
   expect(work(locked, "E05", date)?.assignments).toContainEqual(expect.objectContaining({ brandProcessId: "B01-CS", locked: true }));
+});
+
+it("EA-01 moves a holiday atomically and agrees with the roster preview while preserving publication", async () => {
+  const { token } = await createWorkspace(db);
+  const initial = await generated(token);
+  await publishMonth(db, token, request(initial));
+  const current = await getRoster(db, token, month);
+  const snapshot = await getRoster(db, token, month, "published");
+  const originalDate = "2026-12-25";
+  const holiday = { date: "2026-12-24", label: "December demo holiday" };
+  const options = { type: "HOLIDAY", originalDate, holiday };
+  const review = await previewChange(db, token, request(current), options);
+  const expected = review.affectedResponsibilities.filter(row => row.brandProcessId === "B02-CS");
+  expect(expected.map(row => [row.date, row.before?.isOpen, row.after?.isOpen])).toEqual([
+    ["2026-12-24", true, false], ["2026-12-25", false, true],
+  ]);
+  await updateConfiguration(db, token, current.revision, { kind: "holiday", originalDate, record: holiday });
+  const changed = await getRoster(db, token, month, "live");
+  expect(changed.config.holidays.filter(row => row.label === holiday.label)).toEqual([holiday]);
+  expect(changed.report?.metrics).toEqual(review.candidateMetrics);
+  expect(changed.report?.coverage.filter(row => row.brandProcessId === "B02-CS" && ["2026-12-24", originalDate].includes(row.date))
+    .map(row => [row.date, row.isOpen, row.required])).toEqual([["2026-12-24", false, 0], [originalDate, true, 1]]);
+  const past = await getRoster(db, token, month, "published");
+  expect(past.config).toEqual(snapshot.config);
+  expect(past.plan).toEqual(snapshot.plan);
+});
+
+it("EA-01 previews both dates of an override move and rolls back colliding or invalid moves", async () => {
+  const { token } = await createWorkspace(db);
+  const plan = await generated(token);
+  await publishMonth(db, token, request(plan));
+  const current = await getRoster(db, token, month);
+  const original = { brandId: "B21", brandProcessId: "B21-CS", date: "2026-12-15" };
+  const replacement = { ...original, date: "2026-12-16", minimum: 2 };
+  const propose = { type: "COVERAGE_OVERRIDE", original, override: replacement };
+  const preview = await previewChange(db, token, request(current), propose);
+  expect(preview.affectedResponsibilities.filter(row => row.brandProcessId === "B21-CS")
+    .map(row => [row.date, row.before?.required, row.after?.required])).toEqual([
+    [original.date, 2, 1], [replacement.date, 1, 2],
+  ]);
+  const saved = await commitChange(db, token, request(current), propose);
+  expect(saved.report.metrics).toEqual(preview.candidateMetrics);
+  const config = await getConfiguration(db, token);
+  expect(config.config.overrides.find(row => row.brandProcessId === "B21-CS")).toEqual(replacement);
+  expect(config.config.overrides).not.toContainEqual(expect.objectContaining(original));
+  const published = await getRoster(db, token, month, "published");
+  expect(published.config.overrides).toContainEqual({ ...original, minimum: 2 });
+  expect(published.config.overrides).not.toContainEqual(replacement);
+
+  await expect(updateConfiguration(db, token, saved.revision, { kind: "override",
+    original: replacement, record: { ...replacement, date: "2026-12-20" } })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  let next = await updateConfiguration(db, token, saved.revision, { kind: "override",
+    record: { ...replacement, date: "2026-12-17", minimum: 1 } });
+  await expect(updateConfiguration(db, token, next.revision, { kind: "override",
+    original: replacement, record: { ...replacement, date: "2026-12-17" } })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+
+  const holiday = { label: "January move collision", date: "2027-01-01" };
+  await expect(updateConfiguration(db, token, next.revision, { kind: "holiday",
+    originalDate: "2026-12-25", record: holiday })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  expect((await getConfiguration(db, token)).revision).toBe(next.revision);
+
+  next = await updateConfiguration(db, token, next.revision, { kind: "override",
+    original: replacement, record: { brandId: "B21", date: replacement.date, isOpen: false } });
+  const scoped = await getConfiguration(db, token);
+  expect(scoped.revision).toBe(next.revision);
+  expect(scoped.config.overrides).toContainEqual({ brandId: "B21", date: replacement.date, isOpen: false });
+  expect(scoped.config.overrides).not.toContainEqual(replacement);
+});
+
+it("EA-02 lets a fully covered revision publish after the released allocation ends", async () => {
+  const input = tiny(["A", "B"]);
+  const ended = allocation("A", "X", 20);
+  input.allocations = [ended, allocation("B", "X", 20)];
+  const { token } = await createWorkspace(db, input);
+  const first = await generated(token);
+  const released = await commitChange(db, token, request(first), { type: "REMOVE_ASSIGNMENT", employeeId: "A", date: releaseDate,
+    brandProcessId: "X", reason: "One day reassignment" });
+  await publishMonth(db, token, { month, revision: released.revision, baseRunId: released.run.id });
+  const original = await getRoster(db, token, month, "published");
+  const endedAuth = await updateConfiguration(db, token, original.revision, { kind: "allocation", id: ended.id,
+    record: { ...ended, validTo: releaseDate } });
+  const revised = await generateMonth(db, token, { month, revision: endedAuth.revision, baseRunId: released.run.id });
+  expect(revised.report.publishable).toBe(true);
+  expect(revised.report.metrics.missingHeadcount).toBe(0);
+  const draft = await getRoster(db, token, month);
+  expect(draft.plan?.releases).toEqual([]);
+  await publishMonth(db, token, request(draft));
+  expect((await getRoster(db, token, month, "published", original.selected?.version)).plan).toEqual(original.plan);
+});
+
+it("EA-04 refuses publication of an empty month at the service boundary", async () => {
+  const { token } = await createWorkspace(db);
+  const empty = "2026-10";
+  const result = await generateMonth(db, token, { month: empty, revision: 0, baseRunId: null });
+  await expect(publishMonth(db, token, { month: empty, revision: result.revision, baseRunId: result.run.id }))
+    .rejects.toMatchObject({ code: "VALIDATION_FAILED", conflicts: expect.arrayContaining([expect.objectContaining({ code: "EMPTY_ROSTER_SCOPE" })]) });
+  expect((await getRoster(db, token, empty)).revision).toBe(result.revision);
+});
+
+it("EA-01 keeps dated guard edits and override lookups scoped to the original workspace", async () => {
+  const { token } = await createWorkspace(db);
+  const other = await createWorkspace(db);
+  const original = { employeeId: "E01", date: "2026-11-25" };
+  const replacement = { ...original, date: "2026-12-01", plannedStatus: "WORKING" };
+  await updateConfiguration(db, token, 0, { kind: "guard", original, record: replacement });
+  const mine = await getConfiguration(db, token);
+  expect(mine.knownGuards).not.toContainEqual(expect.objectContaining(original));
+  expect(mine.knownGuards).toContainEqual({ ...replacement, source: "KNOWN" });
+  expect((await getConfiguration(db, other.token)).knownGuards).toContainEqual(expect.objectContaining(original));
+  const key = { brandId: "B23", brandProcessId: "B23-NDR", date: "2026-12-15" };
+  await updateConfiguration(db, other.token, 0, { kind: "override", record: { ...key, minimum: 1 } });
+  await expect(updateConfiguration(db, token, mine.revision,
+    { kind: "override", original: key, record: { ...key, date: "2026-12-16", minimum: 1 } })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect((await getConfiguration(db, token)).revision).toBe(mine.revision);
+  expect((await getConfiguration(db, other.token)).config.overrides).toContainEqual({ ...key, minimum: 1 });
+});
+
+it("EA-03 reviews a combined choice without writing, then rejects a stale reviewed selection", async () => {
+  const input = tiny(["A", "B"], ["X", "Y", "Z"]);
+  input.allocations = [allocation("A", "X", 40), allocation("A", "Y", 40), allocation("B", "Z", 40),
+    allocation("B", "X", 40, "BACKUP"), allocation("B", "Y", 40, "BACKUP")];
+  const { token, id } = await createWorkspace(db, input);
+  const view = await generated(token);
+  const change = leave("A");
+  const base = request(view);
+  const picks = ["X", "Y"].map(brandProcessId => ({ brandProcessId, employeeId: "B", date: releaseDate }));
+  const unsafe = await previewChange(db, token, base, change, picks);
+  expect(unsafe.selectionReview).toMatchObject({ accepted: false, metrics: { missingHeadcount: 2 },
+    conflicts: [expect.objectContaining({ code: "CAPACITY_OVERLOAD" })] });
+  const safe = await previewChange(db, token, base, change, picks.slice(1));
+  expect(safe.selectionReview).toMatchObject({ accepted: true, metrics: { missingHeadcount: 1 }, conflicts: [] });
+  expect(await db.availability.count({ where: { workspaceId: id } })).toBe(0);
+  expect(await db.rosterRun.count({ where: { workspaceId: id } })).toBe(1);
+  expect((await getRoster(db, token, month)).revision).toBe(view.revision);
+  await updateConfiguration(db, token, view.revision, { kind: "holiday", record: { date: "2027-02-01", label: "Revision moved" } });
+  await expect(previewChange(db, token, base, change, picks.slice(1))).rejects.toMatchObject({ code: "STALE_REVISION" });
+  await expect(commitChange(db, token, base, change, picks.slice(1))).rejects.toMatchObject({ code: "STALE_REVISION" });
+  expect(await db.availability.count({ where: { workspaceId: id } })).toBe(0);
 });
