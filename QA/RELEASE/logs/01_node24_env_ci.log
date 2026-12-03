@@ -1,0 +1,58 @@
+=== GIT RELEASE CANDIDATE BASE SHA ===
+3e80038a42185dc4d241f7e851b58ae0dcff9de3
+=== NODE BINARY & VERSION ===
+/home/tushar/.npm/_npx/9d427c17c06a9450/node_modules/node/bin/node
+=== NODE --VERSION ===
+v24.23.0
+=== NPM --VERSION ===
+10.8.2
+=== NVMRC & PACKAGE ENGINES ===
+{
+  "nvmrc": "24.23.0",
+  "runtimeNode": "v24.23.0",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "packageManager": "npm@10.8.2",
+  "lockfileVersion": 3,
+  "lockPkgVersion": "0.1.0"
+}
+=== CLEAN INSTALL (npm ci --engine-strict) ===
+
+> smart-roster@0.1.0 postinstall
+> prisma generate
+
+
+✔ Generated Prisma Client (7.10.1) to ./src/generated/prisma in 119ms
+
+
+added 551 packages, and audited 558 packages in 8s
+
+178 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+=== NPM LS DEPTH=0 (LOCKFILE & TREE CHECK) ===
+smart-roster@0.1.0 /home/tushar/Coding of all sorts in Linux/SmartRoster
+├── @emnapi/runtime@1.11.3 extraneous
+├── @img/sharp-wasm32@0.35.6 extraneous
+├── @playwright/test@1.65.2
+├── @prisma/adapter-pg@7.10.1
+├── @prisma/client@7.10.1
+├── @tailwindcss/postcss@4.3.5
+├── @types/node@24.19.4
+├── @types/react-dom@19.3.0
+├── @types/react@19.3.3
+├── eslint-config-next@16.5.0
+├── eslint@9.39.5
+├── next@16.5.0
+├── prisma@7.10.1
+├── react-dom@19.3.1
+├── react@19.3.1
+├── tailwindcss@4.3.5
+├── tslib@2.9.1 extraneous
+├── tsx@4.23.15
+├── typescript@5.9.3
+├── vite@7.3.8
+├── vitest@4.1.12
+└── zod@4.6.7
