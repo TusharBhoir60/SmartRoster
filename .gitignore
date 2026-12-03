@@ -6,6 +6,11 @@
 .env*
 !.env.example
 /next-env.d.ts
-
-/playwright-report/
+/playwright/
 /test-results/
+/playwright-report/
+/.vercel/
+/QA.zip
+/QA/REGRESSION.zip
+/QA/RELEASE.zip
+/SmartRoster_Release_Review.zip

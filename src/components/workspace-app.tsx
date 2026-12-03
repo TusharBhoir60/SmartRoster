@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { BackupSelection, Conflict } from "../engine";
-import type { Change, ChangePreview, RosterBase, RosterMode, RosterView, WorkspaceConfig } from "../lib/contracts";
+import type { Change, ChangePreview, RosterBase, RosterMode, RosterView, RunSummary, WorkspaceConfig } from "../lib/contracts";
 import { ChangePanel } from "./change-preview";
 import type { ChangeTarget } from "./change-preview";
 import { MasterData } from "./master-data";
@@ -31,7 +31,7 @@ export function WorkspaceApp() {
   const [error, setError] = useState<RequestError | null>(null);
   const [loadError, setLoadError] = useState<RequestError | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<{ text: string; tone: "ok" | "warn" } | null>(null);
   const [refreshKey, refresh] = useState(0);
   const monthState = view?.month === month ? view : null;
   const current = monthState?.mode === mode && (mode !== "published" || !version || monthState.selected?.version === version) ? monthState : null;
@@ -64,20 +64,29 @@ export function WorkspaceApp() {
 
   async function generate() {
     if (!current || mode !== "draft") return;
-    setBusy(true); setError(null); setMessage("");
+    setBusy(true); setError(null); setMessage(null);
     try {
-      const result = await workspaceApi<{ report: { conflicts: Conflict[] } }>("", { op: "generate", binding: binding(current) });
+      const result = await workspaceApi<{ run: RunSummary; report: { conflicts: Conflict[] } }>("", { op: "generate", binding: binding(current) });
       await reload();
-      setMessage(result.report.conflicts.some(item => item.code === "EMPTY_ROSTER_SCOPE")
-        ? "There is no staff or coverage to schedule for this month." : "Draft generated and validated.");
+      if (result.report.conflicts.some(item => item.code === "EMPTY_ROSTER_SCOPE")) {
+        setMessage({ text: "There is no staff or coverage to schedule for this month.", tone: "warn" });
+      } else if (result.run.outcome === "INCOMPLETE_CONTEXT") {
+        setMessage({
+          text: "Draft generated with incomplete boundary context. Publish the prior month or add known boundary statuses in Settings before publishing.",
+          tone: "warn",
+        });
+      } else {
+        setMessage({ text: "Draft generated and validated.", tone: "ok" });
+      }
     } catch (err) { setError(asRequestError(err)); }
     finally { setBusy(false); }
   }
 
   async function saveMaster(change: unknown) {
-    if (!configuration) return;
-    await workspaceApi("", { op: "master", revision: configuration.revision, change });
+    if (!configuration) return undefined;
+    const saved = await workspaceApi<{ revision: number; id?: string }>("", { op: "master", revision: configuration.revision, change });
     await reload();
+    return saved.id;
   }
 
   async function previewCalendar(change: object) {
@@ -93,17 +102,17 @@ export function WorkspaceApp() {
 
   async function publish() {
     if (!current?.canPublish) return;
-    setBusy(true); setError(null); setMessage("");
+    setBusy(true); setError(null); setMessage(null);
     try {
       await workspaceApi("", { op: "publish", binding: binding(current) });
       await reload();
-      setMessage("Roster published. Its snapshot is now preserved.");
+      setMessage({ text: "Roster published. Its snapshot is now preserved.", tone: "ok" });
     } catch (err) { setError(asRequestError(err)); }
     finally { setBusy(false); }
   }
 
   function selectMode(next: RosterMode) {
-    setMode(next); setVersion(undefined); setPreview(null); setMessage(""); setError(null);
+    setMode(next); setVersion(undefined); setPreview(null); setMessage(null); setError(null);
   }
 
   function startPreview(target: ChangeTarget = {}) {
@@ -118,7 +127,7 @@ export function WorkspaceApp() {
     await workspaceApi("", { op: "commit", binding: base, change, selections });
     await reload(base.month, "draft", undefined);
     setPreview(null);
-    setMessage(selections.length ? "Change and selected backups saved to a new draft." : "Change recorded in a new draft.");
+    setMessage({ text: selections.length ? "Change and selected backups saved to a new draft." : "Change recorded in a new draft.", tone: "ok" });
   }
 
   async function reset() {
@@ -133,7 +142,7 @@ export function WorkspaceApp() {
     <aside className="app-sidebar">
       <div className="brand-mark"><span className="brand-symbol"><Icon name="calendar" size={22}/></span><strong>SmartRoster</strong></div>
       <nav aria-label="Main navigation">{destinations.map(item => <button key={item.name}
-        aria-current={page === item.name ? "page" : undefined} onClick={() => { setPage(item.name); setMessage(""); setError(null); setPreview(null); }}>
+        aria-current={page === item.name ? "page" : undefined} onClick={() => { setPage(item.name); setMessage(null); setError(null); setPreview(null); }}>
         <Icon name={item.icon} size={19}/>{item.name}
       </button>)}</nav>
       <div className="sidebar-foot"><span className="sidebar-dot"/>Demo workspace</div>
@@ -162,7 +171,9 @@ export function WorkspaceApp() {
               </>}
             </div>
           </div>
-          {message && <div className="flash" role="status"><Icon name="check" size={18}/>{message}</div>}
+          {message && (message.tone === "warn" ?
+            <div className="error-notice" role="status"><strong>{message.text}</strong></div> :
+            <div className="flash" role="status"><Icon name="check" size={18}/>{message.text}</div>)}
           {monthState?.published && <div className="panel mode-bar">
             <div className="segmented" aria-label="Roster state">
               <button aria-pressed={mode === "draft"} onClick={() => selectMode("draft")}>Draft</button>
@@ -182,7 +193,9 @@ export function WorkspaceApp() {
             {current.plan && current.report ? <>
               <RosterSummary view={current}/>
               {mode === "draft" && current.draft && !current.canPublish && !emptyScope && <p className="publish-hint">
-                {current.report.publishable ? "Generate or save a current revision before publishing." : "Resolve mandatory conflicts before publishing."}
+                {current.selected?.outcome === "INCOMPLETE_CONTEXT"
+                  ? "Boundary context is incomplete: staffing coverage is computed, but prior-month schedules or known boundary statuses are required before publishing. Publish the prior month or record known statuses under Settings → Boundary context."
+                  : current.report.publishable ? "Generate or save a current revision before publishing." : "Resolve mandatory conflicts before publishing."}
               </p>}
               {mode === "draft" && preview && <ChangePanel key={preview.key} view={current} target={preview.target} onPreview={executePreview}
                 onCommit={savePreview} onReload={reload} onClose={() => setPreview(null)}/>}
@@ -231,10 +244,30 @@ function RosterSummary({ view }: { view: RosterView }) {
   </section>;
 }
 
+const conflictGroupLabels: Record<string, string> = {
+  BOUNDARY_CONTEXT_MISSING: "Missing boundary context (prior month or known guard days)",
+  PRIMARY_ONLY_SHORTAGE: "Backup coverage relied upon (primary owner off or on leave)",
+  BOUNDARY_PROVISIONAL: "Provisional next-month guard reservations",
+  PREFERENCE_VIOLATION: "Preferred off-day warnings",
+  COVERAGE_GAP: "Staffing coverage gaps",
+  STRUCTURAL_INFEASIBILITY: "Impossible staffing requirements",
+};
+
 function ConflictItems({ items }: { items: Conflict[] }) {
-  return <ul className="conflict-list">{items.map(item => <li key={item.key}>
-    <strong>{item.message}</strong>{item.suggestedActions[0] && <span>{item.suggestedActions[0]}</span>}
-  </li>)}</ul>;
+  const groups = new Map<string, Conflict[]>();
+  for (const item of items) {
+    const list = groups.get(item.code) ?? [];
+    list.push(item);
+    groups.set(item.code, list);
+  }
+  return <div className="conflict-groups">{[...groups.entries()].map(([code, list]) => (
+    <details key={code} open={list.length <= 10 && code !== "BOUNDARY_CONTEXT_MISSING"}>
+      <summary><strong>{list.length}</strong> · {conflictGroupLabels[code] ?? code.replaceAll("_", " ").toLowerCase()}</summary>
+      <ul className="conflict-list">{list.map(item => <li key={item.key}>
+        <strong>{item.message}</strong>{item.suggestedActions[0] && <span>{item.suggestedActions[0]}</span>}
+      </li>)}</ul>
+    </details>
+  ))}</div>;
 }
 
 function ConflictPanel({ view }: { view: RosterView }) {

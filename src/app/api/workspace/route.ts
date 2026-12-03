@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Prisma } from "../../../generated/prisma/client";
 import { changeSchema, masterSchema, modeSchema, month, revision, rosterBaseSchema, selectionSchema } from "../../../lib/contracts";
 import { database, MissingDatabaseUrl } from "../../../lib/db";
+import { isAllowedWorkspaceRequest } from "../../../lib/origin";
 import { commitChange, previewChange } from "../../../services/changes";
 import { getConfiguration, updateConfiguration } from "../../../services/configuration";
 import { invalid, ServiceError } from "../../../services/errors";
@@ -59,7 +60,9 @@ function handle(error: unknown) {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2002") return respond({ code: "VALIDATION_FAILED", message: "A record with those values already exists." }, 422);
     if (error.code === "P2003" || error.code === "P2025") return respond({ code: "NOT_FOUND", message: "A referenced record was not found in this workspace." }, 404);
-    if (["P2000", "P2004", "P2010", "P2020"].includes(error.code)) {
+    if (["P2000", "P2004", "P2010", "P2020"].includes(error.code) ||
+        (error.code === "P2039" && (error.meta as { driverAdapterError?: { cause?: { code?: string } } } | undefined)
+          ?.driverAdapterError?.cause?.code === "23514")) {
       return respond({ code: "VALIDATION_FAILED", message: "The record violates a database constraint. Check the dates, ranges and workload values." }, 422);
     }
     if (error.code === "P2034") return respond({ code: "STALE_REVISION", message: "The workspace changed. Reload and try again." }, 409);
@@ -113,7 +116,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    if (request.headers.get("origin") !== request.nextUrl.origin || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (!isAllowedWorkspaceRequest(request)) {
       throw new ServiceError("FORBIDDEN", "Workspace actions must originate from this SmartRoster site.");
     }
     const parsed = commands.safeParse(await boundedJson(request));

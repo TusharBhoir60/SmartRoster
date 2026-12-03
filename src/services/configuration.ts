@@ -72,8 +72,15 @@ async function saveRecord(tx: DbTransaction, workspace: Workspace, change: Maste
     case "responsibility": {
       const data = { ...change.record, validTo: change.record.validTo ?? null };
       if (recordId) {
-        checkUpdated((await tx.brandProcess.updateMany({ where: { ...where, brandId: data.brandId, processId: data.processId },
-          data: { validFrom: data.validFrom, validTo: data.validTo } })).count);
+        const existing = await tx.brandProcess.findUnique({ where: { workspaceId_id: { workspaceId, id: recordId } } });
+        if (!existing) notFound();
+        if (existing.brandId !== data.brandId || existing.processId !== data.processId) {
+          invalid("Brand and process cannot be changed on an existing responsibility. Set an end date and add a new one instead.");
+        }
+        await tx.brandProcess.update({
+          where: { workspaceId_id: { workspaceId, id: recordId } },
+          data: { validFrom: data.validFrom, validTo: data.validTo },
+        });
       } else await tx.brandProcess.create({ data: { ...data, workspaceId, id } });
       break;
     }

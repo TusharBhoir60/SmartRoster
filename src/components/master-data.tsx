@@ -12,7 +12,7 @@ type Value = Record<string, unknown>;
 type Option = { id: string; name: string };
 type Field = {
   key: string; label: string; type?: "date" | "int" | "checkbox" | "select" | "weekdays" | "minimums" | "time" | "pairs";
-  required?: boolean; min?: number; max?: number; options?: Option[]; help?: string;
+  required?: boolean; min?: number; max?: number; options?: Option[]; help?: string; readOnly?: boolean;
 };
 const tabs: Record<SetupPage, { id: Kind; name: string; singular: string }[]> = {
   Team: [{ id: "employee", name: "Employees", singular: "employee" }, { id: "pod", name: "Pods", singular: "pod" },
@@ -85,7 +85,11 @@ function fields(kind: Kind, config: Configuration, record: Value, brandId: strin
     case "process": return [name, active];
     case "brand": return [name, select("mode", "Operating calendar", scopeModes), number("minimum", "Default minimum staff", 0, 500),
       ...range, pattern, weekdayMinimums];
-    case "responsibility": return [select("brandId", "Brand", config.brands), select("processId", "Process", config.processes), ...range];
+    case "responsibility": return [
+      { ...select("brandId", "Brand", config.brands), readOnly: Boolean(record.id) },
+      { ...select("processId", "Process", config.processes), readOnly: Boolean(record.id) },
+      ...range,
+    ];
     case "rule": return [select("brandProcessId", "Brand process", duties), ...range, select("mode", "Operating calendar", scopeModes, false),
       number("minimum", "Minimum staff", 0, 500, false), pattern, weekdayMinimums];
     case "override": return [select("brandId", "Brand", config.brands),
@@ -194,14 +198,16 @@ function readField(form: FormData, spec: Field): unknown {
 }
 
 export function MasterData({ page, data, onSave, onPreviewCalendar, onReset }: {
-  page: SetupPage; data: WorkspaceConfig; onSave: (change: unknown) => Promise<void>;
+  page: SetupPage; data: WorkspaceConfig; onSave: (change: unknown) => Promise<string | undefined>;
   onPreviewCalendar?: (change: object) => Promise<ChangePreview>; onReset: () => Promise<void>;
 }) {
   const [kind, setKind] = useState(tabs[page][0].id);
   const [picked, setPicked] = useState<string | null>(null);
   const [editor, changeEditor] = useState(0);
-  function openRecord(key: string | null) {
+  const [initialFeedback, setInitialFeedback] = useState("");
+  function openRecord(key: string | null, nextFeedback = "") {
     setPicked(key);
+    setInitialFeedback(nextFeedback);
     changeEditor(previous => previous + 1);
   }
   const [search, setSearch] = useState("");
@@ -230,8 +236,9 @@ export function MasterData({ page, data, onSave, onPreviewCalendar, onReset }: {
           {kind !== "groups" && <button className="button secondary" onClick={() => openRecord(null)}>New {section.singular}</button>}
         </div>
         <RecordForm key={kind + "-" + editor} kind={kind} singular={section.singular}
-          selected={kind === "groups" ? rows[0] : selected} data={data} onSave={onSave}
-          onPreviewCalendar={onPreviewCalendar} onCalendarKeyChange={setPicked}/>
+          selected={kind === "groups" ? rows[0] : selected} data={data} initialFeedback={initialFeedback} onSave={onSave}
+          onPreviewCalendar={onPreviewCalendar} onCalendarKeyChange={setPicked}
+          onRecordSaved={(nextKey, message) => openRecord(nextKey, message)}/>
       </div>
     </section>
     {page === "Settings" && <section className="panel reset-panel">
@@ -245,13 +252,15 @@ export function MasterData({ page, data, onSave, onPreviewCalendar, onReset }: {
   </>;
 }
 
-function RecordForm({ kind, singular, selected, data, onSave, onPreviewCalendar, onCalendarKeyChange }: {
-  kind: Kind; singular: string; selected?: Value; data: WorkspaceConfig; onSave: (change: unknown) => Promise<void>;
+function RecordForm({ kind, singular, selected, data, initialFeedback, onSave, onPreviewCalendar, onCalendarKeyChange, onRecordSaved }: {
+  kind: Kind; singular: string; selected?: Value; data: WorkspaceConfig; initialFeedback: string;
+  onSave: (change: unknown) => Promise<string | undefined>;
   onPreviewCalendar?: (change: object) => Promise<ChangePreview>; onCalendarKeyChange: (key: string | null) => void;
+  onRecordSaved: (nextKey: string | null, message: string) => void;
 }) {
   const record = selected ?? defaults(kind, data.asOfDate);
   const [brandId, setBrandId] = useState(String(record.brandId ?? ""));
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useState(initialFeedback);
   const [error, setError] = useState<RequestError | null>(null);
   const [busy, setBusy] = useState(false);
   const specs = fields(kind, data.config, record, brandId);
@@ -282,15 +291,35 @@ function RecordForm({ kind, singular, selected, data, onSave, onPreviewCalendar,
       const value = remove ? { ...record } : formValues(form);
       const change = { kind, id: typeof record.id === "string" ? record.id : undefined, original, originalDate,
         record: kind === "groups" ? value.pairs : value, remove: remove || undefined };
-      await onSave(change);
-      if (selected && (calendar || kind === "guard")) onCalendarKeyChange(remove ? null : recordKey(kind, value));
-      setFeedback(remove ? "Record removed." : selected ? "Changes saved." : "Record added.");
+      const savedId = await onSave(change);
+      if (remove) {
+        onRecordSaved(null, "Record removed.");
+        return;
+      }
+      if (!selected && kind !== "groups") {
+        const nextKey = savedId ?? (calendar || kind === "guard" ? recordKey(kind, value) : null);
+        if (nextKey) {
+          onRecordSaved(nextKey, "Record added.");
+          return;
+        }
+      }
+      if (selected && (calendar || kind === "guard")) onCalendarKeyChange(recordKey(kind, value));
+      setFeedback(selected ? "Changes saved." : "Record added.");
     } catch (err) { setError(asRequestError(err)); }
     finally { setBusy(false); }
   }
-  return <div className="record-form-wrap"><form className="record-form" action={save} onChange={() => setCalendarReview(null)} aria-label={selected ? "Edit " + singular : "Add " + singular}>
+  return <div className="record-form-wrap"><form className="record-form" onSubmit={event => {
+    event.preventDefault();
+    void save(new FormData(event.currentTarget));
+  }} onChange={() => setCalendarReview(null)} aria-label={selected ? "Edit " + singular : "Add " + singular}>
     <div><h2>{selected ? "Edit " : "Add "}{singular}</h2>
+      {kind === "employee" && selected && <p className="muted">Use an employment end date to stop future scheduling while preserving historical roster snapshots.</p>}
+      {kind === "pod" && selected && <p className="muted">Deactivate an empty pod instead of deleting to keep historical roster labels intact.</p>}
+      {kind === "brand" && selected && <p className="muted">Use an end date to retire a client brand while keeping published snapshots.</p>}
+      {kind === "process" && selected && <p className="muted">Deactivate a process to stop future demand without removing historical records.</p>}
+      {kind === "responsibility" && selected && <p className="muted">Brand and process stay fixed on existing responsibilities to preserve historical coverage. Set an end date and add a new responsibility to reassign.</p>}
       {kind === "allocation" && <p className="muted">Use an end date to stop an authorization while keeping its history.</p>}
+      {kind === "availability" && selected && <p className="muted">Uncheck Approved / active to cancel an availability event without losing audit history.</p>}
       {kind === "guard" && <p className="muted">Record verified status for dates before a month when no adjacent published roster exists.</p>}
       {kind === "override" && <p className="muted">Choose an operating status, a minimum, or both. Leave the process blank to apply the override to the brand.</p>}
     </div>
@@ -300,13 +329,16 @@ function RecordForm({ kind, singular, selected, data, onSave, onPreviewCalendar,
         const helpId = spec.help ? formId + "-" + spec.key : undefined;
         const accessibility = { "aria-label": spec.label, "aria-describedby": helpId };
         return <label key={spec.key} className={spec.type === "checkbox" ? "check-field" : ""}><span>{spec.label}</span>
-          {spec.type === "select" ? <select {...accessibility} name={spec.key} required={spec.required} defaultValue={text}
-            onChange={kind === "override" && spec.key === "brandId" ? event => setBrandId(event.target.value) : undefined}
-            key={spec.key === "brandProcessId" && kind === "override" ? brandId : undefined}>
-            <option value="">{spec.required ? "Select…" : spec.key === "brandProcessId" ? "All processes on brand" :
-              spec.key === "mode" || spec.key === "isOpen" ? "Inherit" : "None"}</option>
-            {spec.options?.map(option => <option value={option.id} key={option.id}>{option.name}</option>)}
-          </select> : spec.type === "checkbox" ? <input {...accessibility} type="checkbox" name={spec.key} defaultChecked={Boolean(record[spec.key])}/> :
+          {spec.type === "select" ? <>
+            <select {...accessibility} name={spec.readOnly ? undefined : spec.key} required={spec.required} defaultValue={text} disabled={spec.readOnly}
+              onChange={kind === "override" && spec.key === "brandId" ? event => setBrandId(event.target.value) : undefined}
+              key={spec.key === "brandProcessId" && kind === "override" ? brandId : undefined}>
+              <option value="">{spec.required ? "Select…" : spec.key === "brandProcessId" ? "All processes on brand" :
+                spec.key === "mode" || spec.key === "isOpen" ? "Inherit" : "None"}</option>
+              {spec.options?.map(option => <option value={option.id} key={option.id}>{option.name}</option>)}
+            </select>
+            {spec.readOnly && <input type="hidden" name={spec.key} value={text} />}
+          </> : spec.type === "checkbox" ? <input {...accessibility} type="checkbox" name={spec.key} defaultChecked={Boolean(record[spec.key])}/> :
             spec.type === "pairs" ? <textarea {...accessibility} name={spec.key} rows={5} defaultValue={text}/> :
               <input {...accessibility} name={spec.key} type={spec.type === "int" ? "number" : spec.type === "date" ? "date" : "text"}
                 required={spec.required} min={spec.min} max={spec.max} defaultValue={text}
