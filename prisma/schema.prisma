@@ -1,0 +1,317 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CalendarMode {
+  ALL_DAYS
+  EXCEPT_HOLIDAYS
+  EXCEPT_SUNDAYS_HOLIDAYS
+}
+
+enum AllocationType {
+  PRIMARY
+  BACKUP
+}
+
+enum AvailabilityType {
+  LEAVE
+  COMP_OFF
+  EMPLOYEE_HOLIDAY
+  UNAVAILABLE
+}
+
+enum PlannedStatus {
+  WORKING
+  WEEKLY_OFF
+  NON_WORKING
+}
+
+enum RunStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum RunOutcome {
+  FEASIBLE
+  PROVEN_INFEASIBLE
+  INCOMPLETE_CONTEXT
+  UNRESOLVED
+}
+
+model Workspace {
+  id                  String    @id @default(uuid())
+  tokenHash           String    @unique
+  revision            Int       @default(0)
+  asOfDate             String
+  incompatibleGroups  Json      @default("[]")
+  generationBucket    Int       @default(0)
+  generationCount     Int       @default(0)
+  createdAt           DateTime  @default(now())
+  retiredAt           DateTime?
+  pods                Pod[]
+  brands              Brand[]
+  processes           Process[]
+  holidays            Holiday[]
+  months              RosterMonth[]
+}
+
+model DemoQuota {
+  bucket Int @id
+  count  Int
+}
+
+model Pod {
+  workspaceId    String
+  id             String
+  name           String
+  leadEmployeeId String?
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  employees Employee[] @relation("Membership")
+  lead Employee? @relation("Leadership", fields: [workspaceId, leadEmployeeId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([workspaceId, id])
+  @@unique([workspaceId, name])
+  @@index([workspaceId, leadEmployeeId])
+}
+
+model Employee {
+  workspaceId            String
+  id                     String
+  code                   String
+  name                   String
+  podId                  String
+  employmentFrom         String
+  employmentTo           String?
+  dailyCapacity          Int
+  weeklyOffCount         Int
+  fixedOffWeekdays       Int[]
+  preferredOffWeekdays   Int[]
+  maxConsecutiveWorkDays Int
+  holidaysOff            Boolean
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  pod          Pod          @relation("Membership", fields: [workspaceId, podId], references: [workspaceId, id], onDelete: Restrict)
+  leads        Pod[]        @relation("Leadership")
+  allocations  Allocation[]
+  availability Availability[]
+  guards       GuardStatus[]
+
+  @@id([workspaceId, id])
+  @@unique([workspaceId, code])
+  @@index([workspaceId, podId])
+}
+
+model Brand {
+  workspaceId     String
+  id              String
+  code            String
+  name            String
+  validFrom       String
+  validTo         String?
+  mode            CalendarMode
+  minimum         Int
+  openWeekdays    Json?
+  weekdayMinimums Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  responsibilities BrandProcess[]
+  overrides       CoverageOverride[]
+
+  @@id([workspaceId, id])
+  @@unique([workspaceId, code])
+}
+
+model Process {
+  workspaceId String
+  id          String
+  code        String
+  name        String
+  active      Boolean @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  responsibilities BrandProcess[]
+
+  @@id([workspaceId, id])
+  @@unique([workspaceId, code])
+}
+
+model BrandProcess {
+  workspaceId String
+  id          String
+  brandId     String
+  processId   String
+  validFrom   String
+  validTo     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  brand       Brand   @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Restrict)
+  process     Process @relation(fields: [workspaceId, processId], references: [workspaceId, id], onDelete: Restrict)
+  rules       CoverageRule[]
+  overrides   CoverageOverride[]
+  allocations Allocation[]
+
+  @@id([workspaceId, id])
+  @@unique([workspaceId, brandId, id])
+  @@index([workspaceId, brandId, processId, validFrom])
+  @@index([workspaceId, processId])
+}
+
+model CoverageRule {
+  workspaceId     String
+  id              String
+  brandProcessId  String
+  validFrom       String
+  validTo         String?
+  mode            CalendarMode?
+  minimum         Int?
+  openWeekdays    Json?
+  weekdayMinimums Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  responsibility BrandProcess @relation(fields: [workspaceId, brandProcessId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@id([workspaceId, id])
+  @@index([workspaceId, brandProcessId, validFrom])
+}
+
+model CoverageOverride {
+  workspaceId    String
+  scopeKey       String
+  date           String
+  brandId        String
+  brandProcessId String?
+  isOpen         Boolean?
+  minimum        Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  brand          Brand         @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Restrict)
+  responsibility BrandProcess? @relation(fields: [workspaceId, brandId, brandProcessId], references: [workspaceId, brandId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([workspaceId, scopeKey, date])
+  @@index([workspaceId, brandId, brandProcessId, date])
+}
+
+model Holiday {
+  workspaceId String
+  date        String
+  label       String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+
+  @@id([workspaceId, date])
+}
+
+model Allocation {
+  workspaceId          String
+  id                   String
+  employeeId           String
+  brandProcessId       String
+  type                 AllocationType
+  cost                 Int
+  validFrom            String
+  validTo              String?
+  exclusiveStartMinute Int?
+  exclusiveEndMinute   Int?
+  incompatibilityGroup String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  employee       Employee     @relation(fields: [workspaceId, employeeId], references: [workspaceId, id], onDelete: Restrict)
+  responsibility BrandProcess @relation(fields: [workspaceId, brandProcessId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@id([workspaceId, id])
+  @@index([workspaceId, employeeId, brandProcessId, validFrom])
+  @@index([workspaceId, brandProcessId])
+}
+
+model Availability {
+  workspaceId      String
+  id               String
+  employeeId       String
+  startDate        String
+  endDateExclusive String
+  type             AvailabilityType
+  active           Boolean @default(true)
+  note             String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  employee Employee @relation(fields: [workspaceId, employeeId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@id([workspaceId, id])
+  @@index([workspaceId, employeeId, startDate, endDateExclusive])
+}
+
+model GuardStatus {
+  workspaceId   String
+  employeeId    String
+  date          String
+  plannedStatus PlannedStatus
+  updatedAt     DateTime @updatedAt
+
+  employee Employee @relation(fields: [workspaceId, employeeId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@id([workspaceId, employeeId, date])
+  @@index([workspaceId, date])
+}
+
+model RosterMonth {
+  workspaceId    String
+  month          String
+  nextVersion    Int @default(1)
+  draftRunId     String?
+  publishedRunId String?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  runs      RosterRun[] @relation("Versions")
+  draft     RosterRun? @relation("CurrentDraft", fields: [workspaceId, month, draftRunId], references: [workspaceId, month, id], onDelete: NoAction, onUpdate: NoAction)
+  published RosterRun? @relation("CurrentPublished", fields: [workspaceId, month, publishedRunId], references: [workspaceId, month, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([workspaceId, month])
+}
+
+model RosterRun {
+  id             String     @id @default(uuid())
+  workspaceId    String
+  month          String
+  version        Int
+  parentRunId    String?
+  status         RunStatus  @default(DRAFT)
+  inputRevision  Int
+  asOfDate       String
+  configSnapshot Json
+  planSnapshot   Json
+  schemaVersion  Int        @default(1)
+  solverVersion  String
+  outcome        RunOutcome
+  publishedAt    DateTime?
+  createdAt      DateTime   @default(now())
+
+  rosterMonth   RosterMonth   @relation("Versions", fields: [workspaceId, month], references: [workspaceId, month], onDelete: Restrict)
+  parent        RosterRun?    @relation("RevisionParent", fields: [workspaceId, month, parentRunId], references: [workspaceId, month, id], onDelete: NoAction, onUpdate: NoAction)
+  children      RosterRun[]   @relation("RevisionParent")
+  currentDraft  RosterMonth[] @relation("CurrentDraft")
+  currentPublished RosterMonth[] @relation("CurrentPublished")
+
+  @@unique([workspaceId, month, id])
+  @@unique([workspaceId, month, version])
+}
