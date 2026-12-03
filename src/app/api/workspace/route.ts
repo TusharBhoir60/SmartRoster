@@ -20,7 +20,8 @@ const commands = z.discriminatedUnion("op", [
   z.object({ op: z.literal("master"), revision, change: masterSchema }).strict(),
   z.object({ op: z.literal("generate"), binding: rosterBaseSchema.strict() }).strict(),
   z.object({ op: z.literal("publish"), binding: rosterBaseSchema.strict() }).strict(),
-  z.object({ op: z.literal("preview"), binding: rosterBaseSchema.strict(), change: changeSchema }).strict(),
+  z.object({ op: z.literal("preview"), binding: rosterBaseSchema.strict(), change: changeSchema,
+    selections: selectionSchema.array().max(200).optional(), suggestBackups: z.boolean().optional() }).strict(),
   z.object({ op: z.literal("commit"), binding: rosterBaseSchema.strict(), change: changeSchema,
     selections: selectionSchema.array().max(200).optional() }).strict(),
   z.object({ op: z.literal("reset"), revision }).strict(),
@@ -116,7 +117,7 @@ export async function POST(request: NextRequest) {
       case "publish":
         return respond(await publishMonth(db, token, command.binding));
       case "preview":
-        return respond(await previewChange(db, token, command.binding, command.change));
+        return respond(await previewChange(db, token, command.binding, command.change, command.selections, command.suggestBackups));
       case "commit":
         return respond(await commitChange(db, token, command.binding, command.change, command.selections));
       case "reset":

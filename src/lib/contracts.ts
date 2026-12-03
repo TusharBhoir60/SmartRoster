@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isDate, isMonth } from "../engine/dates";
-import { availabilitySchema, configurationSchema, overrideSchema, proposedChangeSchema } from "../engine/schemas";
+import { availabilitySchema, configurationSchema, overrideKeySchema, overrideSchema, proposedChangeSchema } from "../engine/schemas";
 import type { BackupSelection, Configuration, Conflict, Guard, RosterOutcome, RosterPlan, ValidationReport } from "../engine";
 
 export const id = z.string().min(1).max(128);
@@ -20,10 +20,10 @@ export const masterSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("rule"), id: id.optional(), record: shape.rules.element.omit({ id: true }) }),
   z.object({ kind: z.literal("allocation"), id: id.optional(), record: shape.allocations.element.omit({ id: true }) }),
   z.object({ kind: z.literal("availability"), id: id.optional(), record: availabilitySchema.omit({ id: true }) }),
-  z.object({ kind: z.literal("override"), record: overrideSchema, remove: z.boolean().optional() }),
-  z.object({ kind: z.literal("holiday"), record: shape.holidays.element, remove: z.boolean().optional() }),
+  z.object({ kind: z.literal("override"), record: overrideSchema, original: overrideKeySchema.optional(), remove: z.boolean().optional() }),
+  z.object({ kind: z.literal("holiday"), record: shape.holidays.element, originalDate: date.optional(), remove: z.boolean().optional() }),
   z.object({ kind: z.literal("groups"), record: shape.incompatibleGroups }),
-  z.object({ kind: z.literal("guard"), record: z.object({ employeeId: id, date, plannedStatus: z.enum(["WORKING", "WEEKLY_OFF", "NON_WORKING"]) }) }),
+  z.object({ kind: z.literal("guard"), original: z.object({ employeeId: id, date }).optional(), record: z.object({ employeeId: id, date, plannedStatus: z.enum(["WORKING", "WEEKLY_OFF", "NON_WORKING"]) }) }),
 ]);
 
 export const selectionSchema = z.object({ employeeId: id, brandProcessId: id, date }).strict();
@@ -70,6 +70,11 @@ export interface RosterView {
   report: ValidationReport | null;
   diagnostics: Conflict[];
 }
+export interface BackupReview {
+  accepted: boolean;
+  metrics: ValidationReport["metrics"];
+  conflicts: Conflict[];
+}
 export interface ChangePreview {
   binding: RosterBase;
   safeToResolve: boolean;
@@ -86,4 +91,5 @@ export interface ChangePreview {
   persistentConflicts: { before: Conflict; after: Conflict; change: "UNCHANGED" | "WORSENED" | "IMPROVED" }[];
   backups: import("../engine/types").BackupRecommendations[];
   suggestedSelections: BackupSelection[];
+  selectionReview: BackupReview;
 }
