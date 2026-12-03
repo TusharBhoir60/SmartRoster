@@ -7,6 +7,7 @@ import { commitChange, previewChange } from "../../src/services/changes";
 import { getConfiguration, updateConfiguration } from "../../src/services/configuration";
 import { generateMonth, getRoster, publishMonth } from "../../src/services/roster";
 import { createWorkspace, resetWorkspace } from "../../src/services/workspace";
+import { allocation, tiny } from "../fixtures/tiny";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a migrated, isolated local smartroster_test database.");
@@ -202,4 +203,67 @@ describe("transactional roster lifecycle", () => {
     expect(removed.report.publishable).toBe(true);
     expect(work(await getRoster(db, token, month), "E05", manualDate)?.assignments.some(item => item.brandProcessId === "B01-CS")).toBe(false);
   });
+});
+
+it("T10/T23 uses actual adjacent published entries in both directions without modifying either snapshot", async () => {
+  const { token } = await createWorkspace(db);
+  const dec = await generated(token);
+  await publishMonth(db, token, request(dec));
+  const december = await getRoster(db, token, month, "published");
+  const january = await getRoster(db, token, "2027-01");
+  const next = await generateMonth(db, token, { month: "2027-01", revision: january.revision, baseRunId: null });
+  expect(next.report.publishable).toBe(true);
+  expect(next.report.boundaryComplete).toBe(true);
+  const nextView = await getRoster(db, token, "2027-01");
+  expect(nextView.plan?.guards.some(row => row.date === "2026-12-31" && row.source === "PUBLISHED")).toBe(true);
+  await publishMonth(db, token, { month: "2027-01", revision: next.revision, baseRunId: next.run.id });
+  const live = await getRoster(db, token, month, "live");
+  expect(live.report?.publishable).toBe(true);
+  expect(live.plan?.guards.some(row => row.date === "2027-01-01" && row.source === "PUBLISHED")).toBe(true);
+  expect((await getRoster(db, token, month, "published")).plan).toEqual(december.plan);
+});
+
+it("T18 applies shared headroom across individually eligible backups and rolls back the combined writes", async () => {
+  const input = tiny(["A", "B"], ["X", "Y", "Z"]);
+  input.allocations = [allocation("A", "X", 40), allocation("A", "Y", 40), allocation("B", "Z", 40),
+    allocation("B", "X", 40, "BACKUP"), allocation("B", "Y", 40, "BACKUP")];
+  const { token, id } = await createWorkspace(db, input);
+  const view = await generated(token);
+  const change = leave("A");
+  const preview = await previewChange(db, token, request(view), change);
+  const selections = preview.backups.map(option => ({
+    ...option.gap, employeeId: option.candidates[0].employeeId,
+  }));
+  expect(selections.map(item => item.employeeId)).toEqual(["B", "B"]);
+  expect(preview.suggestedSelections).toHaveLength(1);
+  await expect(commitChange(db, token, request(view), change, selections)).rejects.toMatchObject({
+    code: "VALIDATION_FAILED", conflicts: [expect.objectContaining({ code: "CAPACITY_OVERLOAD" })],
+  });
+  expect(await db.availability.count({ where: { workspaceId: id } })).toBe(0);
+  expect(await db.rosterRun.count({ where: { workspaceId: id } })).toBe(1);
+  expect((await getRoster(db, token, month)).revision).toBe(view.revision);
+});
+
+it("T23 requires explicit acknowledgement to replace future locked work during an availability change", async () => {
+  const { token } = await createWorkspace(db);
+  const view = await generated(token);
+  const date = "2026-12-18";
+  await commitChange(db, token, request(view),
+    { type: "ASSIGN_BACKUP", selection: { employeeId: "E05", date, brandProcessId: "B01-CS" } });
+  const locked = await getRoster(db, token, month);
+  const change = leave("E05", date, "2026-12-19");
+  const preview = await previewChange(db, token, request(locked), change);
+  expect(preview.requiresLockAcknowledgement).toBe(true);
+  expect(preview.suggestedSelections).toEqual([]);
+  await expect(commitChange(db, token, request(locked), change, [{ employeeId: "E06", date, brandProcessId: "B05-CS" }]))
+    .rejects.toMatchObject({ code: "VALIDATION_FAILED", message: expect.stringMatching(/acknowledge/i) });
+  const approved = { ...change, acknowledgeLocks: true };
+  const acknowledged = await previewChange(db, token, request(locked), approved);
+  expect(acknowledged.requiresLockAcknowledgement).toBe(false);
+  expect(acknowledged.suggestedSelections.map(item => item.employeeId)).toEqual(["E06", "E06"]);
+  const saved = await commitChange(db, token, request(locked), approved, acknowledged.suggestedSelections);
+  expect(saved.report.publishable).toBe(true);
+  const after = await getRoster(db, token, month);
+  expect(work(after, "E05", date)?.assignments).toEqual([]);
+  expect(work(locked, "E05", date)?.assignments).toContainEqual(expect.objectContaining({ brandProcessId: "B01-CS", locked: true }));
 });
