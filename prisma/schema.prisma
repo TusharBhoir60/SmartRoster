@@ -58,6 +58,8 @@ model Workspace {
   processes           Process[]
   holidays            Holiday[]
   months              RosterMonth[]
+
+  @@index([createdAt])
 }
 
 model DemoQuota {

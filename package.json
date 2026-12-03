@@ -20,7 +20,8 @@
     "db:seed": "prisma db seed",
     "postinstall": "prisma generate",
     "test:integration": "vitest run tests/integration",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "db:cleanup": "tsx prisma/cleanup.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
