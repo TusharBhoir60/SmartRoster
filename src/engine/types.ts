@@ -120,3 +120,36 @@ export type ProposedChange =
   | { type: "ASSIGN_BACKUP"; selection: BackupSelection }
   | { type: "REMOVE_ASSIGNMENT"; employeeId: string; date: BusinessDate; brandProcessId: string; reason?: string };
 export interface BackupSelection extends CoverageGap { employeeId: string }
+
+export interface BackupRecommendations {
+  gap: CoverageGap;
+  candidates: BackupCandidate[];
+  blocked: { reason: string; count: number }[];
+}
+
+export type BackupApplication =
+  | { ok: true; plan: RosterPlan; validation: ValidationReport; applied: BackupSelection[] }
+  | { ok: false; plan: RosterPlan | null; validation: ValidationReport; errors: Conflict[] };
+
+export interface ImpactDiff {
+  newConflicts: Conflict[];
+  resolvedConflicts: Conflict[];
+  persistentConflicts: { before: Conflict; after: Conflict; change: "UNCHANGED" | "WORSENED" | "IMPROVED" }[];
+}
+export interface ImpactReport extends ImpactDiff {
+  baseline: ValidationReport;
+  candidate: ValidationReport;
+  candidateInput: PlanningInput;
+  candidatePlan: RosterPlan;
+  affectedResponsibilities: (CoverageGap & {
+    brandId?: string; processId?: string; before?: Coverage; after?: Coverage; employeeIds: string[];
+  })[];
+  affectedEmployees: string[];
+  affectedDates: string[];
+  backups: BackupRecommendations[];
+  proposedResolution: { plan: RosterPlan; validation: ValidationReport; selections: BackupSelection[] };
+  expectedRevision?: number;
+  requiresLockAcknowledgement: boolean;
+}
+export type ImpactResult = { ok: true; impact: ImpactReport } |
+  { ok: false; errors: Conflict[]; baseline?: ValidationReport };

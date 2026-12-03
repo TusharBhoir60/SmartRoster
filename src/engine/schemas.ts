@@ -78,3 +78,13 @@ export const planningInputSchema = configurationSchema.extend({
   baseline: rosterPlanSchema.optional(),
   historical: configurationSchema.optional(),
 });
+
+export const backupSelectionSchema = z.object({ employeeId: id, brandProcessId: id, date });
+export const proposedChangeSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("AVAILABILITY"), event: availabilitySchema, acknowledgeLocks: z.boolean().optional() }),
+  z.object({ type: z.literal("COVERAGE_OVERRIDE"), override: overrideSchema }),
+  z.object({ type: z.literal("ALLOCATION"), allocation: allocationSchema, acknowledgeLocks: z.boolean().optional() }),
+  z.object({ type: z.literal("OFF_SWAP"), employeeId: id, from: date, to: date }),
+  z.object({ type: z.literal("ASSIGN_BACKUP"), selection: backupSelectionSchema }),
+  z.object({ type: z.literal("REMOVE_ASSIGNMENT"), employeeId: id, date, brandProcessId: id, reason: z.string().trim().min(1).max(1000).optional() }),
+]);
