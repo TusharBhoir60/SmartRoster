@@ -1,0 +1,150 @@
+=== NODE RUNTIME: v24.23.0 ===
+=== QUOTA PRE-CHECK: {"db":"/smartroster_browser_qa","clearedQuota":1,"workspaces":166} ===
+--- Run 1/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1141,"readMs":787,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1151,"readMs":707,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1108,"readMs":675,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1095,"readMs":623,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1060,"readMs":621,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.7s)
+
+  1 passed (8.8s)
+--- Run 2/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1200,"readMs":775,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1125,"readMs":699,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1136,"readMs":612,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1106,"readMs":597,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1155,"readMs":703,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.9s)
+
+  1 passed (9.0s)
+--- Run 3/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1186,"readMs":772,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1113,"readMs":679,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1122,"readMs":670,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1077,"readMs":595,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1192,"readMs":613,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.9s)
+
+  1 passed (8.9s)
+--- Run 4/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1202,"readMs":788,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1134,"readMs":654,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1095,"readMs":597,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1079,"readMs":597,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1144,"readMs":588,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.9s)
+
+  1 passed (9.0s)
+--- Run 5/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1205,"readMs":751,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1107,"readMs":614,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1131,"readMs":683,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1102,"readMs":627,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1083,"readMs":598,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.9s)
+
+  1 passed (8.9s)
+=== MID-RUN QUOTA RESET: {"db":"/smartroster_browser_qa","clearedQuota":2,"workspaces":176} ===
+--- Run 6/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1193,"readMs":749,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1131,"readMs":615,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1122,"readMs":677,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1103,"readMs":603,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1123,"readMs":665,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.9s)
+
+  1 passed (8.9s)
+--- Run 7/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1218,"readMs":813,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1112,"readMs":645,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1134,"readMs":570,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1102,"readMs":597,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1241,"readMs":743,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.9s)
+
+  1 passed (9.0s)
+--- Run 8/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1170,"readMs":782,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1136,"readMs":623,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1155,"readMs":624,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1098,"readMs":587,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1110,"readMs":667,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.9s)
+
+  1 passed (9.0s)
+--- Run 9/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1163,"readMs":756,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1159,"readMs":742,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1088,"readMs":624,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1056,"readMs":661,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1093,"readMs":584,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.7s)
+
+  1 passed (8.8s)
+--- Run 10/10 ---
+
+Running 1 test using 1 worker
+
+{"previewMs":1161,"readMs":777,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1115,"readMs":688,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1112,"readMs":608,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1046,"readMs":603,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1108,"readMs":582,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  1 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (7.7s)
+
+  1 passed (8.8s)
+=== LATENCY VARIABILITY SUMMARY (50 CONCURRENT PAIRS) ===
+{
+  "passedRuns": 10,
+  "totalRuns": 10,
+  "previewMs": {
+    "samples": 50,
+    "min": 1046,
+    "p50": 1122,
+    "p95": 1202,
+    "max": 1241,
+    "mean": 1130,
+    "stddev": 42.7
+  },
+  "readMs": {
+    "samples": 50,
+    "min": 570,
+    "p50": 645,
+    "p95": 782,
+    "max": 813,
+    "mean": 664.2,
+    "stddev": 68.8
+  },
+  "readsOver1000": [],
+  "previewsOver2000": []
+}
+=== PRIMARY DB UNTOUCHED CHECK ===
+{"primaryWorkspaces":6,"primaryRuns":11}

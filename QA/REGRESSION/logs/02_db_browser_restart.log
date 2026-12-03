@@ -1,0 +1,93 @@
+=== QA DB PRE-CHECK (QUOTA RESET ON ISOLATED QA DBS ONLY) ===
+{"db":"/smartroster_test_qa","clearedQuota":1,"workspaces":204}
+{"db":"/smartroster_browser_qa","clearedQuota":1,"workspaces":123}
+=== INTEGRATION TESTS (tests/integration) ===
+
+> smart-roster@0.1.0 test:integration
+> vitest run tests/integration
+
+
+ RUN  v4.1.12 /home/tushar/Coding of all sorts in Linux/SmartRoster
+
+ ✓ tests/integration/persistence.test.ts (19 tests) 16189ms
+     ✓ T01 seeds a scoped 32/25/4 dataset and round-trips the real generator result  709ms
+     ✓ T02/T29 persists new master records and rejects invalid ranges or references without advancing revision  546ms
+     ✓ T26 filters foreign run/record IDs, applies composite ownership and rotates only the caller's demo  828ms
+     ✓ T17/T24 publishes immutable snapshots, shows live leave gaps, creates and publishes a repair revision  1930ms
+     ✓ T18/T21 rolls back staged availability when the combined selection is unsafe and permits leave alone  1293ms
+     ✓ T25 accepts only one commit with the same revision and run  1087ms
+     ✓ T20/T23 preserves frozen past work and future manual locks, and permits removal only after explicit unlock  1514ms
+   ✓ T10/T23 uses actual adjacent published entries in both directions without modifying either snapshot  1017ms
+   ✓ T23 requires explicit acknowledgement to replace future locked work during an availability change  1641ms
+   ✓ EA-01 moves a holiday atomically and agrees with the roster preview while preserving publication  1800ms
+   ✓ EA-01 previews both dates of an override move and rolls back colliding or invalid moves  1053ms
+   ✓ rejects duplicate override creation at preview and commit while permitting an explicit edit  1036ms
+   ✓ expires at the 14-day boundary and cleans old snapshots in scoped batches  583ms
+   ✓ bounds custom monthly preview validation and leaves the plan and facts untouched  617ms
+
+ Test Files  1 passed (1)
+      Tests  19 passed (19)
+   Start at  23:04:21
+   Duration  16.74s (transform 255ms, setup 0ms, import 421ms, tests 16.19s, environment 0ms)
+=== QA API & DB TESTS (QA/tests/qa-api-db.test.ts) ===
+
+ RUN  v4.1.12 /home/tushar/Coding of all sorts in Linux/SmartRoster
+
+ ✓ QA/tests/qa-api-db.test.ts (3 tests) 3785ms
+     ✓ QA-P2-01..08: exercises CRUD, read-only responsibility identity, strict remove rejection, and pre-DB date/time validation  622ms
+     ✓ QA-P3/P4/P8: tests leave cancellation, post-gen rule changes, ended allocations, OFF_SWAP, and oracle check  1909ms
+     ✓ QA-P5/P6: checks generateMonth vs getRoster diagnostics and sequential Dec -> Jan -> Feb publication  1251ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  23:04:38
+   Duration  4.37s (transform 300ms, setup 0ms, import 461ms, tests 3.78s, environment 0ms)
+=== EXISTING BROWSER E2E TESTS (tests/browser) ===
+
+> smart-roster@0.1.0 test:e2e
+> playwright test
+
+
+Running 16 tests using 1 worker
+
+  ✓   1 tests/browser/audit-regressions.spec.ts:6:1 › EA-01 editing a holiday or date override moves the original record (3.3s)
+  ✓   2 tests/browser/audit-regressions.spec.ts:42:1 › EA-03 checks edited backup selections as a group before allowing save (970ms)
+  ✓   3 tests/browser/audit-regressions.spec.ts:75:1 › EA-04 labels an empty month and disables publication (573ms)
+  ✓   4 tests/browser/audit-regressions.spec.ts:86:1 › EA-05 shows the lead only on employment dates and preserves frozen leadership (4.2s)
+  ✓   5 tests/browser/changes.spec.ts:30:1 › T17/T24 handles three cross-brand leave gaps, safe backups, live checks and published history (5.0s)
+  ✓   6 tests/browser/changes.spec.ts:62:1 › T13/T21 distinguishes remaining multi-resource coverage and records leave alone (2.2s)
+  ✓   7 tests/browser/changes.spec.ts:83:1 › T33 previews a client minimum change from a coverage cell and preserves the published baseline (4.4s)
+  ✓   8 tests/browser/changes.spec.ts:116:1 › T32 schedules permanent primary work for a second brand and previews both affected duties (1.5s)
+  ✓   9 tests/browser/changes.spec.ts:144:1 › T25/T26 rejects unsafe and stale browser saves, cross-origin writes and foreign session access (2.8s)
+  ✓  10 tests/browser/changes.spec.ts:181:1 › T20 requires a primary release reason and keeps the resulting shortage in a draft (1.8s)
+  ✓  11 tests/browser/changes.spec.ts:203:1 › T12/T33 displays a staffing bound when a new client requirement cannot be met (2.9s)
+{"previewMs":1563,"readMs":880,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1603,"readMs":728,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1620,"readMs":853,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1574,"readMs":888,"search":{"limit":42,"used":42,"limited":true}}
+{"previewMs":1593,"readMs":754,"search":{"limit":42,"used":42,"limited":true}}
+  ✓  12 tests/browser/release-hardening.spec.ts:6:1 › a ranked monthly preview yields to an independent workspace read (9.8s)
+  ✓  13 tests/browser/release-hardening.spec.ts:61:1 › expired browser session recovers into a fresh workspace and duplicate Add cannot preview (1.2s)
+  ✓  14 tests/browser/release-hardening.spec.ts:86:1 › a failed workspace bootstrap stays visible across navigation and can be retried (585ms)
+  ✓  15 tests/browser/roster.spec.ts:3:1 › T28 renders all five views from the stored roster and switches months (1.9s)
+  ✓  16 tests/browser/roster.spec.ts:40:1 › T20/T29 edits master records, schedules and authorized duties and displays a persisted requirement gap (4.3s)
+
+  16 passed (49.0s)
+=== QA REGRESSION BROWSER E2E & 14-STEP LIFECYCLE (QA/tests/qa-e2e.spec.ts) ===
+
+Running 2 tests using 1 worker
+
+  ✓  1 QA/tests/qa-e2e.spec.ts:14:1 › QA-REG-01: verifies BUG-01..08 fixes, form preservation, 127.0.0.1 loopback, warning grouping & incomplete-context UX (9.4s)
+  ✓  2 QA/tests/qa-e2e.spec.ts:169:1 › QA-REG-E2E-14: Continuous 14-step December 2026 roster lifecycle in Chrome (5.4s)
+
+  2 passed (15.9s)
+=== SERVER RESTART PERSISTENCE (QA/tests/qa-server-restart.mjs) ===
+FAVICON_STATUS: 200
+PRE_RESTART_CONSOLE_ERRORS: []
+AFTER_RESTART_FULFILLED: 100%
+AFTER_RESTART_PUBLISHED2: true
+AFTER_RESTART_PUB2_E01: L
+AFTER_RESTART_PUB1_E01: W
+SERVER_RESTART_PERSISTENCE_PASS
+=== PRIMARY DB UNTOUCHED CHECK ===
+{"primaryWorkspaces":6,"primaryRuns":11}
