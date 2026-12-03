@@ -6,7 +6,7 @@ import type { RosterBase, RosterView } from "../../src/lib/contracts";
 import { commitChange, previewChange } from "../../src/services/changes";
 import { getConfiguration, updateConfiguration } from "../../src/services/configuration";
 import { generateMonth, getRoster, publishMonth } from "../../src/services/roster";
-import { createWorkspace, resetWorkspace } from "../../src/services/workspace";
+import { cleanupExpiredWorkspaces, createWorkspace, findWorkspace, resetWorkspace, workspaceLifetimeSeconds } from "../../src/services/workspace";
 import { allocation, target as releaseDate, tiny } from "../fixtures/tiny";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -404,4 +404,59 @@ it("EA-03 reviews a combined choice without writing, then rejects a stale review
   await expect(previewChange(db, token, base, change, picks.slice(1))).rejects.toMatchObject({ code: "STALE_REVISION" });
   await expect(commitChange(db, token, base, change, picks.slice(1))).rejects.toMatchObject({ code: "STALE_REVISION" });
   expect(await db.availability.count({ where: { workspaceId: id } })).toBe(0);
+});
+
+it("rejects duplicate override creation at preview and commit while permitting an explicit edit", async () => {
+  const { token } = await createWorkspace(db);
+  const first = await generated(token);
+  await publishMonth(db, token, request(first));
+  const frozen = await getRoster(db, token, month, "published");
+  const override = { brandId: "B21", brandProcessId: "B21-CS", date: "2026-12-15", minimum: 3 };
+  const add = { type: "COVERAGE_OVERRIDE", override, createOnly: true };
+  await expect(previewChange(db, token, request(frozen), add)).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  await expect(commitChange(db, token, request(frozen), add)).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  const edit = { type: "COVERAGE_OVERRIDE", override, original: override };
+  const preview = await previewChange(db, token, request(frozen), edit);
+  const saved = await commitChange(db, token, request(frozen), edit);
+  expect(preview.candidateMetrics).toEqual(saved.report.metrics);
+  expect((await getRoster(db, token, month, "published")).config).toEqual(frozen.config);
+});
+
+it("expires at the 14-day boundary and cleans old snapshots in scoped batches", async () => {
+  const expired = await createWorkspace(db, tiny());
+  const active = await createWorkspace(db);
+  const created = (await db.workspace.findUniqueOrThrow({ where: { id: expired.id } })).createdAt;
+  const cutoff = created.getTime() + workspaceLifetimeSeconds * 1000;
+  expect(await findWorkspace(db, expired.token, new Date(cutoff - 1))).not.toBeNull();
+  expect(await findWorkspace(db, expired.token, new Date(cutoff))).toBeNull();
+  const activeView = await generated(active.token);
+  await publishMonth(db, active.token, request(activeView));
+  const activeSnapshot = await getRoster(db, active.token, month, "published");
+  const idle = await generateMonth(db, expired.token, { month, revision: 0, baseRunId: null });
+  const run = await db.rosterRun.findFirstOrThrow({ where: { workspaceId: expired.id } });
+  // Legacy workspace containing more immutable versions than one cleanup batch.
+  await db.rosterRun.createMany({ data: Array.from({ length: 16 }, (_, i) => ({
+    ...run, id: crypto.randomUUID(), version: i + 2, parentRunId: idle.run.id,
+    configSnapshot: run.configSnapshot!, planSnapshot: run.planSnapshot!,
+  })) });
+  await db.workspace.update({ where: { id: expired.id }, data: { createdAt: new Date(Date.now() - 15 * 86400000) } });
+  await expect(getRoster(db, expired.token, month)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(resetWorkspace(db, expired.token, 1)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await cleanupExpiredWorkspaces(db)).toBe(1);
+  expect(await db.rosterRun.count({ where: { workspaceId: expired.id } })).toBe(1);
+  expect(await cleanupExpiredWorkspaces(db)).toBe(1);
+  expect(await db.workspace.count({ where: { id: expired.id } })).toBe(0);
+  expect(await getRoster(db, active.token, month, "published")).toEqual(activeSnapshot);
+});
+
+it("bounds custom monthly preview validation and leaves the plan and facts untouched", async () => {
+  const { token } = await createWorkspace(db);
+  const initial = await generated(token);
+  const event = leave("E01", "2026-12-01", "2027-01-01");
+  const impact = await previewChange(db, token, request(initial), event, undefined, false);
+  const picks = impact.affectedResponsibilities.filter(item => (item.after?.deficit ?? 0) > (item.before?.deficit ?? 0))
+    .map(item => ({ employeeId: item.brandProcessId === "B02-CS" ? "E06" : "E05", brandProcessId: item.brandProcessId, date: item.date }));
+  expect(picks.length).toBeGreaterThan(impact.search!.limit);
+  await expect(previewChange(db, token, request(initial), event, picks)).rejects.toMatchObject({ code: "RATE_LIMITED" });
+  expect(await getRoster(db, token, month)).toEqual(initial);
 });

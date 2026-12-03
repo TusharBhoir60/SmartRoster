@@ -74,3 +74,17 @@ it("EA-02 reconciles a future release in a change preview without dropping other
   expect(later.impact.resolvedConflicts).toContainEqual(expect.objectContaining({ code: "INVALID_PRIMARY_RELEASE", employeeId: "A" }));
   expect(later.impact.candidate.publishable).toBe(true);
 });
+
+it("limits the whole monthly recommendation search while preserving exact impact", () => {
+  const input = createDemoInput();
+  const plan = generateRoster(input).plan!;
+  const proposal = { type: "AVAILABILITY", event: { id: "monthly", employeeId: "E01", startDate: "2026-12-01",
+    endDateExclusive: "2027-01-01", type: "COMP_OFF", active: true } };
+  const ranked = simulateChange(plan, proposal, input);
+  const exact = simulateChange(plan, proposal, input, { suggestBackups: false });
+  if (!ranked.ok || !exact.ok) throw Error("Expected valid impact");
+  expect(ranked.impact.search.limited).toBe(true);
+  expect(ranked.impact.search.used).toBeLessThanOrEqual(ranked.impact.search.limit);
+  expect(ranked.impact.candidate).toEqual(exact.impact.candidate);
+  expect(ranked.impact.candidate.metrics.missingHeadcount).toBe(59);
+});
