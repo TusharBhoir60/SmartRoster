@@ -164,3 +164,25 @@ summary { cursor: pointer; font-weight: 650; color: var(--ink); }
   .record-form-wrap { border-left: 0; border-top: 1px solid var(--border); padding: 12px 0 0; }
 }
 @media (max-width: 420px) { .field-grid { grid-template-columns: minmax(0,1fr); } .matrix .identity { min-width: 130px; max-width: 130px; } }
+
+.mode-bar { padding: 9px 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.mode-bar > p { font-size: 12px; }
+.publish-hint { color: var(--muted); border-left: 3px solid #e6b166; padding: 4px 9px; }
+.change-panel { padding: 16px 18px; display: grid; gap: 14px; }
+.change-panel .panel-heading p { margin-top: 3px; }
+.change-form, .reviewed-impact, .backup-options { display: grid; gap: 12px; }
+.change-form label { display: flex; flex-direction: column; min-width: 0; gap: 4px; font-weight: 650; }
+.change-form label input, .change-form label select { font-weight: 460; }
+.change-form .check-field { display: flex; flex-direction: row; align-items: start; gap: 8px; padding-top: 4px; }
+.change-form .check-field input { flex-shrink: 0; margin-top: 2px; }
+.reviewed-impact { border-top: 1px solid var(--border); padding-top: 12px; }
+.impact-table-wrap { overflow-x: auto; }
+.impact-table { border-collapse: collapse; width: 100%; min-width: 500px; font-size: 13px; }
+.impact-table th,.impact-table td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); }
+.impact-table thead { background: #eef3fa; color: #465778; }
+.impact-table tbody td:nth-child(3),.impact-table tbody td:nth-child(4) { font-variant-numeric: tabular-nums; font-weight: 680; }
+.backup-option { border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px 10px; display: grid; gap: 7px; }
+.backup-option legend { color: #344c72; font-size: 13px; font-weight: 670; padding-inline: 4px; }
+.backup-choice { display: flex; gap: 9px; align-items: start; }
+.backup-choice input { flex: 0 0 16px; margin-top: 3px; }
+.backup-choice small { display: block; color: var(--muted); }

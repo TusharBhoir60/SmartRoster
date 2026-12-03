@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Conflict } from "../engine";
-import type { Change, RosterBase, RosterView, WorkspaceConfig } from "../lib/contracts";
+import type { BackupSelection, Conflict } from "../engine";
+import type { Change, ChangePreview, RosterBase, RosterMode, RosterView, WorkspaceConfig } from "../lib/contracts";
+import { ChangePanel } from "./change-preview";
+import type { ChangeTarget } from "./change-preview";
 import { MasterData } from "./master-data";
 import type { SetupPage } from "./master-data";
 import { RosterGrid } from "./roster-grid";
@@ -21,38 +23,44 @@ function binding(view: RosterView): RosterBase {
 export function WorkspaceApp() {
   const [page, setPage] = useState<Page>("Roster");
   const [month, setMonth] = useState(defaultMonth);
+  const [mode, setMode] = useState<RosterMode>("draft");
+  const [version, setVersion] = useState<number | undefined>();
+  const [preview, setPreview] = useState<{ key: number; target: ChangeTarget } | null>(null);
   const [view, setView] = useState<RosterView | null>(null);
   const [configuration, setConfiguration] = useState<WorkspaceConfig | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [refreshKey, refresh] = useState(0);
-  const current = view?.month === month ? view : null;
+  const monthState = view?.month === month ? view : null;
+  const current = monthState?.mode === mode && (mode !== "published" || !version || monthState.selected?.version === version) ? monthState : null;
 
-  const read = useCallback(async (selectedMonth: string) => {
+  const read = useCallback(async (selectedMonth: string, selectedMode: RosterMode, selectedVersion?: number) => {
     await startWorkspace();
+    const query = new URLSearchParams({ month: selectedMonth, mode: selectedMode });
+    if (selectedMode === "published" && selectedVersion) query.set("version", String(selectedVersion));
     const [roster, config] = await Promise.all([
-      workspaceApi<RosterView>("?month=" + encodeURIComponent(selectedMonth)),
+      workspaceApi<RosterView>("?" + query),
       workspaceApi<WorkspaceConfig>("?resource=config"),
     ]);
     return { roster, config };
   }, []);
   useEffect(() => {
     let active = true;
-    read(month).then(({ roster, config }) => {
+    read(month, mode, version).then(({ roster, config }) => {
       if (!active) return;
       setView(roster); setConfiguration(config); setError(null);
     }).catch(err => { if (active) setError(asRequestError(err)); });
     return () => { active = false; };
-  }, [month, read, refreshKey]);
+  }, [month, mode, version, read, refreshKey]);
 
-  async function reload(selected = month) {
-    const { roster, config } = await read(selected);
+  async function reload(selected = month, perspective = mode, selection = version) {
+    const { roster, config } = await read(selected, perspective, selection);
     setView(roster); setConfiguration(config);
   }
 
   async function generate() {
-    if (!current) return;
+    if (!current || mode !== "draft") return;
     setBusy(true); setError(null); setMessage("");
     try {
       await workspaceApi("", { op: "generate", binding: binding(current) });
@@ -74,19 +82,49 @@ export function WorkspaceApp() {
     await reload();
   }
 
+  async function publish() {
+    if (!current?.canPublish) return;
+    setBusy(true); setError(null); setMessage("");
+    try {
+      await workspaceApi("", { op: "publish", binding: binding(current) });
+      await reload();
+      setMessage("Roster published. Its snapshot is now preserved.");
+    } catch (err) { setError(asRequestError(err)); }
+    finally { setBusy(false); }
+  }
+
+  function selectMode(next: RosterMode) {
+    setMode(next); setVersion(undefined); setPreview(null); setMessage(""); setError(null);
+  }
+
+  function startPreview(target: ChangeTarget = {}) {
+    if (mode === "draft") setPreview(previous => ({ key: (previous?.key ?? 0) + 1, target }));
+  }
+
+  async function executePreview(base: RosterBase, change: Change) {
+    return workspaceApi<ChangePreview>("", { op: "preview", binding: base, change });
+  }
+
+  async function savePreview(base: RosterBase, change: Change, selections: BackupSelection[]) {
+    await workspaceApi("", { op: "commit", binding: base, change, selections });
+    await reload(base.month, "draft", undefined);
+    setPreview(null);
+    setMessage(selections.length ? "Change and selected backups saved to a new draft." : "Change recorded in a new draft.");
+  }
+
   async function reset() {
     if (!configuration) return;
     await workspaceApi("", { op: "reset", revision: configuration.revision });
     setMonth(defaultMonth);
-    await reload(defaultMonth);
-    setMessage(""); setError(null);
+    selectMode("draft");
+    await reload(defaultMonth, "draft", undefined);
   }
 
   return <div className="workspace-shell">
     <aside className="app-sidebar">
       <div className="brand-mark"><span className="brand-symbol"><Icon name="calendar" size={22}/></span><strong>SmartRoster</strong></div>
       <nav aria-label="Main navigation">{destinations.map(item => <button key={item.name}
-        aria-current={page === item.name ? "page" : undefined} onClick={() => { setPage(item.name); setMessage(""); setError(null); }}>
+        aria-current={page === item.name ? "page" : undefined} onClick={() => { setPage(item.name); setMessage(""); setError(null); setPreview(null); }}>
         <Icon name={item.icon} size={19}/>{item.name}
       </button>)}</nav>
       <div className="sidebar-foot"><span className="sidebar-dot"/>Demo workspace</div>
@@ -102,17 +140,42 @@ export function WorkspaceApp() {
             <div><h1>Monthly roster</h1><p>Plan employee schedules and check coverage by client and process.</p></div>
             <div className="toolbar-actions">
               <label className="compact-field"><span>Planning month</span><input type="month" aria-label="Planning month" value={month}
-                onChange={event => { if (event.target.value) { setMonth(event.target.value); setMessage(""); } }}/></label>
-              <button className="button primary" disabled={!current || busy} onClick={() => { void generate(); }}>
-                <Icon name="bolt" size={17}/>{busy ? "Generating…" : current?.baseRunId ? "Generate revision" : "Generate roster"}
-              </button>
+                onChange={event => { if (event.target.value) { setMonth(event.target.value); selectMode("draft"); } }}/></label>
+              {mode === "draft" && <>
+                <button className="button secondary" disabled={!current || busy} onClick={() => { void generate(); }}>
+                  <Icon name="bolt" size={17}/>{current?.baseRunId ? "Generate revision" : "Generate roster"}
+                </button>
+                {current?.plan && <button className="button secondary" disabled={busy} onClick={() => startPreview()}>Preview a change</button>}
+                {current?.draft && <button className="button primary" disabled={!current.canPublish || busy} onClick={() => { void publish(); }}>
+                  <Icon name="check" size={16}/>Publish draft</button>}
+              </>}
             </div>
           </div>
           {message && <div className="flash" role="status"><Icon name="check" size={18}/>{message}</div>}
+          {monthState?.published && <div className="panel mode-bar">
+            <div className="segmented" aria-label="Roster state">
+              <button aria-pressed={mode === "draft"} onClick={() => selectMode("draft")}>Draft</button>
+              <button aria-pressed={mode === "live"} onClick={() => selectMode("live")}>Live operations</button>
+              <button aria-pressed={mode === "published"} onClick={() => selectMode("published")}>Published snapshot</button>
+            </div>
+            {mode === "published" ? <label className="compact-field">Published version
+              <select aria-label="Published version" value={version ?? ""} onChange={event => {
+                setVersion(event.target.value ? Number(event.target.value) : undefined);
+              }}>
+                <option value="">Latest published</option>
+                {monthState.publishedVersions.map(run => <option key={run.id} value={run.version}>Version {run.version}</option>)}
+              </select></label> : <p className="muted">{mode === "live" ? "Published assignments checked against current availability and client rules." :
+                !monthState.draft ? "Create a revision to update the current published roster." : "Review your draft before publishing."}</p>}
+          </div>}
           {!current ? <div className="panel empty-state" role="status">Loading roster…</div> : <>
             {current.plan && current.report ? <>
               <RosterSummary view={current}/>
-              <RosterGrid key={month} view={current} onEdit={saveEdit}/>
+              {mode === "draft" && current.draft && !current.canPublish && <p className="publish-hint">
+                {current.report.publishable ? "Generate or save a current revision before publishing." : "Resolve mandatory conflicts before publishing."}
+              </p>}
+              {mode === "draft" && preview && <ChangePanel key={preview.key} view={current} target={preview.target} onPreview={executePreview}
+                onCommit={savePreview} onReload={reload} onClose={() => setPreview(null)}/>}
+              <RosterGrid key={month} view={current} onEdit={saveEdit} onChangeRequest={mode === "draft" ? startPreview : undefined}/>
               <ConflictPanel view={current}/>
             </> : <div className="panel empty-state">
               <span className="empty-icon"><Icon name="calendar" size={29}/></span>
