@@ -7,18 +7,20 @@ export class RequestError extends Error {
   }
 }
 
-export async function workspaceApi<T>(query: string, command?: object): Promise<T> {
+export async function workspaceApi<T>(query: string, command?: object, signal = command ? undefined : AbortSignal.timeout(40_000)): Promise<T> {
   const response = await fetch("/api/workspace" + query, command ? {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command),
-  } : { cache: "no-store" });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new RequestError(payload.code ?? "UNAVAILABLE", payload.message ?? "The request could not be completed.", payload.conflicts);
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command), signal,
+  } : { cache: "no-store", signal });
+  const payload = await response.json().catch(() => null);
+  if (signal?.aborted) throw signal.reason;
+  if (!response.ok || !payload) throw new RequestError(payload?.code ?? "UNAVAILABLE",
+    payload?.message ?? "SmartRoster did not return data. Check the server connection and try again.", payload?.conflicts);
   return payload as T;
 }
 
 let starting: Promise<unknown> | undefined;
 export function startWorkspace() {
-  return starting ??= workspaceApi("", { op: "bootstrap" }).finally(() => { starting = undefined; });
+  return starting ??= workspaceApi("", { op: "bootstrap" }, AbortSignal.timeout(40_000)).finally(() => { starting = undefined; });
 }
 
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -48,6 +50,12 @@ export function ErrorNotice({ error, onReload }: { error: RequestError | null; o
 }
 
 export function asRequestError(error: unknown) {
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return new RequestError("UNAVAILABLE", "SmartRoster took too long to load. Check the server and database, then reload data.");
+  }
+  if (error instanceof TypeError) {
+    return new RequestError("UNAVAILABLE", "Could not reach SmartRoster. Check that the app server is running, then reload data.");
+  }
   return error instanceof RequestError ? error : new RequestError("UNAVAILABLE", error instanceof Error ? error.message : "The request failed.");
 }
 

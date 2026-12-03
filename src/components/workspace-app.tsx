@@ -29,6 +29,7 @@ export function WorkspaceApp() {
   const [view, setView] = useState<RosterView | null>(null);
   const [configuration, setConfiguration] = useState<WorkspaceConfig | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
+  const [loadError, setLoadError] = useState<RequestError | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [refreshKey, refresh] = useState(0);
@@ -51,8 +52,8 @@ export function WorkspaceApp() {
     let active = true;
     read(month, mode, version).then(({ roster, config }) => {
       if (!active) return;
-      setView(roster); setConfiguration(config); setError(null);
-    }).catch(err => { if (active) setError(asRequestError(err)); });
+      setView(roster); setConfiguration(config); setLoadError(null);
+    }).catch(err => { if (active) setLoadError(asRequestError(err)); });
     return () => { active = false; };
   }, [month, mode, version, read, refreshKey]);
 
@@ -142,7 +143,9 @@ export function WorkspaceApp() {
         {configuration && <span className="workspace-date"><Icon name="calendar" size={16}/> As of {humanDate(configuration.asOfDate)}</span>}
       </header>
       <div className="workspace-content">
-        <ErrorNotice error={error} onReload={() => refresh(key => key + 1)}/>
+        <ErrorNotice error={loadError ?? error} onReload={() => {
+          setLoadError(null); setError(null); refresh(key => key + 1);
+        }}/>
         {page === "Roster" ? <>
           <div className="page-heading">
             <div><h1>Monthly roster</h1><p>Plan employee schedules and check coverage by client and process.</p></div>
@@ -175,7 +178,7 @@ export function WorkspaceApp() {
               </select></label> : <p className="muted">{mode === "live" ? "Published assignments checked against current availability and client rules." :
                 !monthState.draft ? "Create a revision to update the current published roster." : "Review your draft before publishing."}</p>}
           </div>}
-          {!current ? <div className="panel empty-state" role="status">Loading roster…</div> : <>
+          {!current ? !loadError && <div className="panel empty-state" role="status">Loading roster…</div> : <>
             {current.plan && current.report ? <>
               <RosterSummary view={current}/>
               {mode === "draft" && current.draft && !current.canPublish && !emptyScope && <p className="publish-hint">
@@ -204,7 +207,7 @@ export function WorkspaceApp() {
           </div>
           {configuration ? <MasterData key={page} page={page} data={configuration} onSave={saveMaster}
             onPreviewCalendar={current?.baseRunId ? previewCalendar : undefined} onReset={reset}/> :
-            <div className="panel empty-state" role="status">Loading configuration…</div>}
+            !loadError && <div className="panel empty-state" role="status">Loading configuration…</div>}
         </>}
       </div>
     </main>

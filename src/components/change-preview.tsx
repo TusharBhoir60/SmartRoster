@@ -193,6 +193,7 @@ export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClo
           </tr>)}</tbody></table>
       </div> : <p className="muted">No scheduled responsibilities changed.</p>}
       <ImpactConflicts report={reviewed.report}/>
+      {reviewed.report.search?.limited && <p role="status">Recommendation limit reached. Coverage counts include every affected duty. Narrow the date range to review more backup options.</p>}
       {reviewed.report.backups.length > 0 && <div className="backup-options">
         <h3>Authorized backup options</h3>
         {reviewed.report.backups.map(item => <fieldset key={JSON.stringify(item.gap)} className="backup-option">
@@ -207,7 +208,7 @@ export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClo
                 onChange={event => { void checkSelection(selection, event.target.checked); }}/>
               <span><strong>{employee(candidate.employeeId)}</strong><small>{candidate.reasons.join(" ")}</small></span>
             </label>;
-          }) : <p className="muted">No safe backup. Review authorized staffing for this responsibility.</p>}
+          }) : <p className="muted">{reviewed.report.search?.limited ? "No backup recommended in the checked options." : "No safe backup. Review authorized staffing for this responsibility."}</p>}
           {item.blocked.length > 0 && <small className="muted">{item.blocked.map(row =>
             row.count + " " + (blockReasons[row.reason] ?? row.reason.toLowerCase())).join(" · ")}</small>}
         </fieldset>)}

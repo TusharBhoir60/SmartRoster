@@ -1,6 +1,9 @@
+import { setImmediate as yieldToRequests } from "node:timers/promises";
+import { simulateChangeSteps } from "../engine/simulator";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient, RosterRun, Workspace } from "../generated/prisma/client";
-import { applyCombinedBackups, prepareInput, simulateChange } from "../engine";
+import { applyCombinedSteps, reserveSearch } from "../engine/backup";
+import { prepareInput, simulateChange } from "../engine";
 import { gapKey, reconcileReleases } from "../engine/plan";
 import type { BackupSelection, ImpactReport, PlanningInput, RosterPlan } from "../engine";
 import { changeSchema, selectionSchema } from "../lib/contracts";
@@ -78,6 +81,15 @@ function parseSelections(value: unknown): BackupSelection[] {
   return parsed.data;
 }
 
+async function runPreviewSteps<T>(steps: Generator<void, T>) {
+  let step = steps.next();
+  while (!step.done) {
+    await yieldToRequests();
+    step = steps.next();
+  }
+  return step.value;
+}
+
 function reviewSelections(impact: ImpactReport, selected: BackupSelection[], input = impact.candidateInput) {
   if (impact.requiresLockAcknowledgement && selected.length) {
     throw new ServiceError("VALIDATION_FAILED", "Acknowledge the affected future assignment locks before saving backups.");
@@ -85,7 +97,7 @@ function reviewSelections(impact: ImpactReport, selected: BackupSelection[], inp
   const allowed = new Set(impact.affectedResponsibilities
     .filter(item => (item.after?.deficit ?? 0) > (item.before?.deficit ?? 0)).map(gapKey));
   if (selected.some(item => !allowed.has(gapKey(item)))) return invalid("Select coverage for a gap affected by this change.");
-  return applyCombinedBackups(impact.candidatePlan, selected, input);
+  return runPreviewSteps(applyCombinedSteps(impact.candidatePlan, selected, input));
 }
 
 export function previewChange(db: PrismaClient, token: string | undefined, value: RosterBase, proposed: unknown,
@@ -95,7 +107,8 @@ export function previewChange(db: PrismaClient, token: string | undefined, value
   const selected = selections === undefined ? undefined : parseSelections(selections);
   return readWorkspace(db, token, async (tx, workspace) => {
     if (workspace.revision !== request.revision) return stale();
-    const opened = await openChange(tx, workspace, request, change);
+    return openChange(tx, workspace, request, change);
+  }).then(async opened => {
     if (opened.change.type === "UNLOCK") {
       if (selected?.length) return invalid("Unlock the draft item before selecting backups.");
       unlock(opened.plan, opened.input, opened.run, opened.change);
@@ -104,15 +117,21 @@ export function previewChange(db: PrismaClient, token: string | undefined, value
         candidateMetrics: metrics, affectedResponsibilities: [], newConflicts: [], resolvedConflicts: [],
         persistentConflicts: [], backups: [], suggestedSelections: [], selectionReview: { accepted: true, metrics, conflicts: [] } };
     }
-    const impact = simulate(opened.plan, opened.input, opened.change, suggestBackups && selected === undefined);
-    const selection = selected === undefined ? undefined : reviewSelections(impact, selected);
+    const steps = simulateChangeSteps(opened.plan, opened.change, opened.input, { suggestBackups: suggestBackups && selected === undefined });
+    const result = await runPreviewSteps(steps);
+    if (!result.ok) throw new ServiceError("VALIDATION_FAILED", "Review the proposed change.", result.errors);
+    const impact = result.impact;
+    if (selected && !reserveSearch(impact.search, selected.length + 1)) {
+      throw new ServiceError("RATE_LIMITED", "Preview validation limit reached. Select fewer backups to review together.");
+    }
+    const selection = selected === undefined ? undefined : await reviewSelections(impact, selected);
     const resolution = selection?.validation ?? impact.proposedResolution.validation;
     return { binding: request, safeToResolve: selection?.ok !== false && resolution.publishable,
       requiresLockAcknowledgement: impact.requiresLockAcknowledgement, baselineMetrics: impact.baseline.metrics,
       candidateMetrics: impact.candidate.metrics,
       affectedResponsibilities: impact.affectedResponsibilities, newConflicts: impact.newConflicts,
       resolvedConflicts: impact.resolvedConflicts, persistentConflicts: impact.persistentConflicts,
-      backups: impact.backups, suggestedSelections: impact.proposedResolution.selections,
+      search: impact.search, backups: impact.backups, suggestedSelections: impact.proposedResolution.selections,
       selectionReview: { accepted: selection?.ok ?? !impact.requiresLockAcknowledgement, metrics: resolution.metrics,
         conflicts: selection && !selection.ok ? selection.errors : [] } };
   });
@@ -120,7 +139,7 @@ export function previewChange(db: PrismaClient, token: string | undefined, value
 
 async function storeChange(tx: DbTransaction, workspaceId: string, change: Exclude<Change, { type: "UNLOCK" }>) {
   if (change.type === "AVAILABILITY") await tx.availability.create({ data: { ...change.event, workspaceId } });
-  if (change.type === "COVERAGE_OVERRIDE") await storeOverride(tx, workspaceId, change.override, change.original);
+  if (change.type === "COVERAGE_OVERRIDE") await storeOverride(tx, workspaceId, change.override, change.original, change.createOnly);
   if (change.type === "HOLIDAY") await storeHoliday(tx, workspaceId, change.holiday, change.originalDate);
   if (change.type === "ALLOCATION") {
     const data = { ...change.allocation, validTo: change.allocation.validTo ?? null,
@@ -150,7 +169,7 @@ export function commitChange(db: PrismaClient, token: string | undefined, value:
       input = { ...impact.candidateInput, ...configuration, revision: workspace.revision };
       plan = impact.candidatePlan;
       if (picked.length) {
-        const result = reviewSelections(impact, picked, input);
+        const result = await reviewSelections(impact, picked, input);
         if (!result.ok) throw new ServiceError("VALIDATION_FAILED", "The selected backups cannot be applied together.", result.errors);
         plan = result.plan;
       }

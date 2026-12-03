@@ -82,7 +82,7 @@ export const planningInputSchema = configurationSchema.extend({
 export const backupSelectionSchema = z.object({ employeeId: id, brandProcessId: id, date });
 export const proposedChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("AVAILABILITY"), event: availabilitySchema, acknowledgeLocks: z.boolean().optional() }),
-  z.object({ type: z.literal("COVERAGE_OVERRIDE"), override: overrideSchema, original: overrideKeySchema.optional() }),
+  z.object({ type: z.literal("COVERAGE_OVERRIDE"), override: overrideSchema, original: overrideKeySchema.optional(), createOnly: z.boolean().optional() }),
   z.object({ type: z.literal("HOLIDAY"), holiday: holidaySchema, originalDate: date.optional() }),
   z.object({ type: z.literal("ALLOCATION"), allocation: allocationSchema, acknowledgeLocks: z.boolean().optional() }),
   z.object({ type: z.literal("OFF_SWAP"), employeeId: id, from: date, to: date }),

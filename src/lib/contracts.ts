@@ -76,6 +76,7 @@ export interface BackupReview {
   conflicts: Conflict[];
 }
 export interface ChangePreview {
+  search?: import("../engine/types").RecommendationSearch;
   binding: RosterBase;
   safeToResolve: boolean;
   requiresLockAcknowledgement: boolean;

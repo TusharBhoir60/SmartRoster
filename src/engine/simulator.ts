@@ -1,5 +1,5 @@
 import { fixedOff } from "./availability";
-import { applyPreparedBackups, recommendPrepared } from "./backup";
+import { applyPreparedBackups, finishSteps, recommendSteps, reserveSearch } from "./backup";
 import { overrideKey } from "./calendar";
 import { compare, conflict, keyOf, magnitude, newSafetyErrors } from "./conflicts";
 import { matchingAllocation, toAssignment } from "./constraints";
@@ -53,6 +53,9 @@ function safeMutation(plan: RosterPlan, change: ProposedChange, context: Prepare
     const { override, original } = change;
     const dates = [override.date, ...(original ? [original.date] : [])];
     if (dates.some(date => date < input.asOfDate)) return { error: changeError("Historical coverage cannot be changed in an existing roster.", dates, "LOCK_VIOLATION") };
+    if (change.createOnly && (original || input.overrides.some(row => overrideKey(row) === overrideKey(override)))) {
+      return { error: changeError("A date override already exists at that date and scope.", [overrideKey(override)]) };
+    }
     if (original) {
       const source = overrideKey(original);
       const destination = overrideKey(override);
@@ -165,8 +168,8 @@ function safeMutation(plan: RosterPlan, change: ProposedChange, context: Prepare
   return { input, affectedDates, affectedEmployees, needsAcknowledgement };
 }
 
-export function simulateChange(initialPlan: unknown, proposal: unknown, initialInput: unknown,
-  { suggestBackups = true }: { suggestBackups?: boolean } = {}): ImpactResult {
+export function* simulateChangeSteps(initialPlan: unknown, proposal: unknown, initialInput: unknown,
+  { suggestBackups = true }: { suggestBackups?: boolean } = {}): Generator<void, ImpactResult> {
   const parsed = rosterPlanSchema.safeParse(initialPlan);
   if (!parsed.success) return { ok: false, errors: schemaConflicts(parsed.error, "plan") };
   const change = proposedChangeSchema.safeParse(proposal);
@@ -236,17 +239,30 @@ export function simulateChange(initialPlan: unknown, proposal: unknown, initialI
   });
 
   const gaps = affectedResponsibilities.filter(item => (item.after?.deficit ?? 0) > (item.before?.deficit ?? 0));
-  const backups = suggestBackups ? gaps.map(gap => recommendPrepared(gap, candidatePlan, candidateContext, candidate)) : [];
+  // Charge every gap, authorization inspected and combined application across the
+  // request. Larger rosters get fewer whole-plan validation trials.
+  const search = { limit: Math.min(48, Math.max(1, Math.floor(96000 /
+    (candidatePlan.entries.length + candidate.coverage.length || 1)))), used: 0, limited: false };
+  const backups: ImpactReport["backups"] = [];
   let resolution = candidatePlan;
   let resolutionReport = candidate;
   const selections: BackupSelection[] = [];
-  if (suggestBackups && !mutation.needsAcknowledgement) {
+  if (suggestBackups) {
     for (const gap of gaps) {
-      while (selections.length < 200) {
+      if (!reserveSearch(search)) break;
+      yield;
+      const options = yield* recommendSteps(gap, candidatePlan, candidateContext, candidate, search);
+      backups.push(options);
+      if (search.limited) break;
+      if (mutation.needsAcknowledgement) continue;
+      while (true) {
         const current = resolutionReport.coverage.find(row => gapKey(row) === gapKey(gap));
         if (!current || current.deficit <= (gap.before?.deficit ?? 0)) break;
-        const next = recommendPrepared(gap, resolution, candidateContext, resolutionReport).candidates[0];
-        if (!next) break;
+        const ranked = resolution === candidatePlan ? options :
+          yield* recommendSteps(gap, resolution, candidateContext, resolutionReport, search);
+        const next = ranked.candidates[0];
+        if (search.limited || !next || !reserveSearch(search, 2)) break;
+        yield;
         const selection = { employeeId: next.employeeId, date: gap.date, brandProcessId: gap.brandProcessId };
         const applied = applyPreparedBackups(resolution, [selection], candidateContext, true);
         if (!applied.ok) break;
@@ -254,13 +270,18 @@ export function simulateChange(initialPlan: unknown, proposal: unknown, initialI
         resolution = applied.plan;
         resolutionReport = applied.validation;
       }
+      if (search.limited) break;
     }
   }
   return { ok: true, impact: {
     baseline, candidate, ...diffConflicts(baseline.conflicts, candidate.conflicts),
     candidatePlan, candidateInput: candidateContext.input, affectedResponsibilities,
     affectedEmployees: [...mutation.affectedEmployees].sort(compare), affectedDates: [...mutation.affectedDates].sort(compare),
-    backups, proposedResolution: { plan: resolution, validation: resolutionReport, selections },
+    search, backups, proposedResolution: { plan: resolution, validation: resolutionReport, selections },
     expectedRevision: context.input.revision, requiresLockAcknowledgement: mutation.needsAcknowledgement,
   } };
+}
+
+export function simulateChange(...args: Parameters<typeof simulateChangeSteps>): ImpactResult {
+  return finishSteps(simulateChangeSteps(...args));
 }

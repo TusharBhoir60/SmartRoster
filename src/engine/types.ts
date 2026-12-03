@@ -116,7 +116,7 @@ export interface BackupCandidate {
 }
 export type ProposedChange =
   | { type: "AVAILABILITY"; event: Availability; acknowledgeLocks?: boolean }
-  | { type: "COVERAGE_OVERRIDE"; override: CoverageOverride; original?: CoverageOverrideKey }
+  | { type: "COVERAGE_OVERRIDE"; override: CoverageOverride; original?: CoverageOverrideKey; createOnly?: boolean }
   | { type: "HOLIDAY"; holiday: Holiday; originalDate?: BusinessDate }
   | { type: "ALLOCATION"; allocation: Allocation; acknowledgeLocks?: boolean }
   | { type: "OFF_SWAP"; employeeId: string; from: BusinessDate; to: BusinessDate }
@@ -139,7 +139,13 @@ export interface ImpactDiff {
   resolvedConflicts: Conflict[];
   persistentConflicts: { before: Conflict; after: Conflict; change: "UNCHANGED" | "WORSENED" | "IMPROVED" }[];
 }
+export interface RecommendationSearch {
+  used: number;
+  limit: number;
+  limited: boolean;
+}
 export interface ImpactReport extends ImpactDiff {
+  search: RecommendationSearch;
   baseline: ValidationReport;
   candidate: ValidationReport;
   candidateInput: PlanningInput;

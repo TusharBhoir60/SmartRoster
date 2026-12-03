@@ -8,7 +8,7 @@ import { canonicalPlan, entryKey } from "./plan";
 import { backupSelectionSchema, rosterPlanSchema } from "./schemas";
 import type {
   BackupApplication, BackupCandidate, BackupRecommendations, BackupSelection, Conflict, CoverageGap,
-  RosterPlan, ValidationReport,
+  RecommendationSearch, RosterPlan, ValidationReport,
 } from "./types";
 import { emptyReport, validatePrepared } from "./validator";
 
@@ -64,9 +64,25 @@ function applyOne(
   return errors.length ? { ok: false, errors } : { ok: true, plan, validation };
 }
 
-export function recommendPrepared(
+export function reserveSearch(search: RecommendationSearch, cost = 1) {
+  if (search.used + cost > search.limit) {
+    search.limited = true;
+    return false;
+  }
+  search.used += cost;
+  return true;
+}
+
+export function finishSteps<T>(steps: Generator<void, T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export function* recommendSteps(
   gap: CoverageGap, plan: RosterPlan, context: Prepared, report = validatePrepared(plan, context),
-): BackupRecommendations {
+  search?: RecommendationSearch,
+): Generator<void, BackupRecommendations> {
   const day = context.days.get(gap.date);
   const response: BackupRecommendations = { gap: { date: gap.date, brandProcessId: gap.brandProcessId }, candidates: [], blocked: [] };
   if (!day?.demand.get(gap.brandProcessId)?.isOpen) return { ...response, blocked: [{ reason: "CLOSED", count: 1 }] };
@@ -76,23 +92,26 @@ export function recommendPrepared(
   if (!allocations.length) blocked.set("NO_ACTIVE_BACKUP", 1);
   const week = monday(gap.date);
   const rowsByWeek = groupBy(plan.entries.filter(row => monday(row.date) === week), row => row.employeeId);
-  const eligible = allocations.flatMap(allocation => {
+  const eligible: ReturnType<typeof backupRank>[] = [];
+  for (const allocation of allocations) {
+    if (search && !reserveSearch(search)) break;
+    yield;
     const selection = { ...response.gap, employeeId: allocation.employeeId };
     const result = eligibility(context, plan, selection);
     if (!result.allocation) {
       const reason = result.reason ?? "INVALID_WORK";
       blocked.set(reason, (blocked.get(reason) ?? 0) + 1);
-      return [];
+      continue;
     }
     const preview = applyOne(context, plan, selection, report, false);
     if (!preview.ok) {
       blocked.set("EXISTING_CONFLICT", (blocked.get("EXISTING_CONFLICT") ?? 0) + 1);
-      return [];
+      continue;
     }
     const weekLoad = (rowsByWeek.get(result.row.employeeId) ?? [])
       .reduce((sum, row) => sum + row.assignments.reduce((subtotal, item) => subtotal + item.cost, 0), 0);
-    return [backupRank(day, result.row, allocation, weekLoad)];
-  });
+    eligible.push(backupRank(day, result.row, allocation, weekLoad));
+  }
   response.candidates = eligible.sort(compareBackups).slice(0, 3).map(item => item.candidate);
   response.blocked = [...blocked].sort(([a], [b]) => compare(a, b)).map(([reason, count]) => ({ reason, count }));
   return response;
@@ -104,22 +123,23 @@ export function recommendBackups(gap: CoverageGap, plan: unknown, input: unknown
   if (!context.ok || !parsed.success || parsed.data.month !== context.input.month) {
     return { gap, candidates: [], blocked: [{ reason: "INVALID_INPUT", count: 1 }] };
   }
-  return recommendPrepared(gap, parsed.data, context);
+  return finishSteps(recommendSteps(gap, parsed.data, context));
 }
 
 export function rankBackups(gap: CoverageGap, plan: unknown, input: unknown): BackupCandidate[] {
   return recommendBackups(gap, plan, input).candidates;
 }
 
-export function applyPreparedBackups(
+function* applyPreparedSteps(
   original: RosterPlan, selections: readonly BackupSelection[], context: Prepared, requireGap: boolean,
-): BackupApplication {
+): Generator<void, BackupApplication> {
   const initial = validatePrepared(original, context);
   if (original.month !== context.input.month) return { ok: false, plan: original, validation: initial, errors: initial.conflicts };
   let plan = original;
   let validation = initial;
   const seen = new Set<string>();
   for (const selection of selections) {
+    yield;
     const key = entryKey(selection) + JSON.stringify(selection.brandProcessId);
     if (seen.has(key)) {
       return { ok: false, plan: original, validation: initial, errors: [rejection(selection, "DUPLICATE")] };
@@ -133,9 +153,13 @@ export function applyPreparedBackups(
   return { ok: true, plan: canonicalPlan(plan), validation, applied: [...selections] };
 }
 
-export function applyCombinedBackups(
+export function applyPreparedBackups(...args: Parameters<typeof applyPreparedSteps>) {
+  return finishSteps(applyPreparedSteps(...args));
+}
+
+export function* applyCombinedSteps(
   plan: unknown, selections: unknown, input: unknown,
-): BackupApplication {
+): Generator<void, BackupApplication> {
   const context = prepareInput(input);
   if (!context.ok) return { ok: false, plan: null, validation: emptyReport(context.conflicts), errors: context.conflicts };
   const parsed = rosterPlanSchema.safeParse(plan);
@@ -145,5 +169,9 @@ export function applyCombinedBackups(
   }
   const selected = backupSelectionSchema.array().max(200).safeParse(selections);
   if (!selected.success) return { ok: false, plan: parsed.data, validation: validatePrepared(parsed.data, context), errors: schemaConflicts(selected.error, "backup selections") };
-  return applyPreparedBackups(parsed.data, selected.data, context, true);
+  return yield* applyPreparedSteps(parsed.data, selected.data, context, true);
+}
+
+export function applyCombinedBackups(...args: Parameters<typeof applyCombinedSteps>) {
+  return finishSteps(applyCombinedSteps(...args));
 }

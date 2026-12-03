@@ -7,8 +7,10 @@ export function connectDatabase(url: string) {
 
 const cache = globalThis as typeof globalThis & { smartRosterDatabase?: PrismaClient };
 
+export class MissingDatabaseUrl extends Error {}
+
 export function database(): PrismaClient {
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is required.");
+  if (!url) throw new MissingDatabaseUrl();
   return cache.smartRosterDatabase ??= connectDatabase(url);
 }

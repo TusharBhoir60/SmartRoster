@@ -270,7 +270,7 @@ function RecordForm({ kind, singular, selected, data, onSave, onPreviewCalendar,
     try {
       const value = formValues(new FormData(form));
       const proposal = kind === "holiday" ? { type: "HOLIDAY", holiday: value, originalDate } :
-        { type: "COVERAGE_OVERRIDE", override: value, original };
+        { type: "COVERAGE_OVERRIDE", override: value, original, createOnly: !selected };
       setCalendarReview(await onPreviewCalendar(proposal));
     } catch (err) { setError(asRequestError(err)); }
     finally { setBusy(false); }

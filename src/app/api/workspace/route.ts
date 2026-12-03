@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "../../../generated/prisma/client";
 import { changeSchema, masterSchema, modeSchema, month, revision, rosterBaseSchema, selectionSchema } from "../../../lib/contracts";
-import { database } from "../../../lib/db";
+import { database, MissingDatabaseUrl } from "../../../lib/db";
 import { commitChange, previewChange } from "../../../services/changes";
 import { getConfiguration, updateConfiguration } from "../../../services/configuration";
 import { invalid, ServiceError } from "../../../services/errors";
 import { generateMonth, getRoster, publishMonth } from "../../../services/roster";
-import { createWorkspace, findWorkspace, resetWorkspace } from "../../../services/workspace";
+import { createWorkspace, findWorkspace, resetWorkspace, workspaceLifetimeSeconds } from "../../../services/workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +33,7 @@ function respond(value: unknown, status = 200) {
 function withCookie(token: string) {
   const response = respond({ ok: true });
   response.cookies.set(cookieName, token, { httpOnly: true, secure: process.env.NODE_ENV === "production",
-    sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 14 });
+    sameSite: "lax", path: "/", maxAge: workspaceLifetimeSeconds });
   return response;
 }
 
@@ -43,6 +43,19 @@ function handle(error: unknown) {
       VALIDATION_FAILED: 422, RATE_LIMITED: 429, FORBIDDEN: 403 }[error.code];
     return respond({ code: error.code, message: error.message, conflicts: error.conflicts }, status);
   }
+  if (process.env.NODE_ENV !== "production") {
+    if (error instanceof MissingDatabaseUrl) {
+      return respond({ code: "UNAVAILABLE",
+        message: "Set DATABASE_URL in the repository’s .env file, run npm run db:migrate, then restart the dev server and reload data." }, 503);
+    }
+    const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code
+      : error instanceof Prisma.PrismaClientInitializationError ? error.errorCode : undefined;
+    if (code === "P2021" || code === "P2022" || (error instanceof Prisma.PrismaClientKnownRequestError &&
+        code === "P2010" && error.meta?.code === "42883")) {
+      return respond({ code: "UNAVAILABLE",
+        message: "The database schema is incomplete. Run npm run db:migrate against the app’s database, then reload data." }, 503);
+    }
+  }
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2002") return respond({ code: "VALIDATION_FAILED", message: "A record with those values already exists." }, 422);
     if (error.code === "P2003" || error.code === "P2025") return respond({ code: "NOT_FOUND", message: "A referenced record was not found in this workspace." }, 404);
@@ -51,7 +64,9 @@ function handle(error: unknown) {
     }
     if (error.code === "P2034") return respond({ code: "STALE_REVISION", message: "The workspace changed. Reload and try again." }, 409);
   }
-  return respond({ code: "UNAVAILABLE", message: "SmartRoster could not complete the request. Check the database connection and try again." }, 503);
+  return respond({ code: "UNAVAILABLE", message: process.env.NODE_ENV === "production"
+    ? "SmartRoster could not complete the request. Try reloading data in a moment."
+    : "The database request failed. Check that PostgreSQL is running and DATABASE_URL in .env points to the migrated database, then reload data." }, 503);
 }
 
 async function boundedJson(request: NextRequest): Promise<unknown> {

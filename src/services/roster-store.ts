@@ -106,6 +106,9 @@ function verifySnapshot(plan: RosterPlan, input: PlanningInput) {
 
 export async function storeDraft(tx: DbTransaction, workspace: Workspace, input: PlanningInput, plan: RosterPlan,
   parent: RosterRun | null, outcome: Exclude<RosterResult["outcome"], "INVALID_INPUT">) {
+  if (await tx.rosterRun.count({ where: { workspaceId: workspace.id } }) >= 256) {
+    throw new ServiceError("RATE_LIMITED", "This demo has reached 256 saved roster versions. Reset the demo to start a fresh workspace.");
+  }
   verifySnapshot(plan, input);
   const { month, asOfDate } = input;
   const workspaceId = workspace.id;
