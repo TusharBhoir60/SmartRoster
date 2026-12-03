@@ -35,6 +35,8 @@ export function WorkspaceApp() {
   const monthState = view?.month === month ? view : null;
   const current = monthState?.mode === mode && (mode !== "published" || !version || monthState.selected?.version === version) ? monthState : null;
 
+  const emptyScope = current?.report?.conflicts.some(item => item.code === "EMPTY_ROSTER_SCOPE");
+
   const read = useCallback(async (selectedMonth: string, selectedMode: RosterMode, selectedVersion?: number) => {
     await startWorkspace();
     const query = new URLSearchParams({ month: selectedMonth, mode: selectedMode });
@@ -63,9 +65,10 @@ export function WorkspaceApp() {
     if (!current || mode !== "draft") return;
     setBusy(true); setError(null); setMessage("");
     try {
-      await workspaceApi("", { op: "generate", binding: binding(current) });
+      const result = await workspaceApi<{ report: { conflicts: Conflict[] } }>("", { op: "generate", binding: binding(current) });
       await reload();
-      setMessage("Draft generated and validated.");
+      setMessage(result.report.conflicts.some(item => item.code === "EMPTY_ROSTER_SCOPE")
+        ? "There is no staff or coverage to schedule for this month." : "Draft generated and validated.");
     } catch (err) { setError(asRequestError(err)); }
     finally { setBusy(false); }
   }
@@ -74,6 +77,11 @@ export function WorkspaceApp() {
     if (!configuration) return;
     await workspaceApi("", { op: "master", revision: configuration.revision, change });
     await reload();
+  }
+
+  async function previewCalendar(change: object) {
+    if (!current?.baseRunId) throw new Error("Generate a roster before previewing a calendar change.");
+    return workspaceApi<ChangePreview>("", { op: "preview", binding: binding(current), change, suggestBackups: false });
   }
 
   async function saveEdit(change: Change) {
@@ -101,8 +109,8 @@ export function WorkspaceApp() {
     if (mode === "draft") setPreview(previous => ({ key: (previous?.key ?? 0) + 1, target }));
   }
 
-  async function executePreview(base: RosterBase, change: Change) {
-    return workspaceApi<ChangePreview>("", { op: "preview", binding: base, change });
+  async function executePreview(base: RosterBase, change: Change, selections?: BackupSelection[]) {
+    return workspaceApi<ChangePreview>("", { op: "preview", binding: base, change, selections });
   }
 
   async function savePreview(base: RosterBase, change: Change, selections: BackupSelection[]) {
@@ -170,12 +178,15 @@ export function WorkspaceApp() {
           {!current ? <div className="panel empty-state" role="status">Loading roster…</div> : <>
             {current.plan && current.report ? <>
               <RosterSummary view={current}/>
-              {mode === "draft" && current.draft && !current.canPublish && <p className="publish-hint">
+              {mode === "draft" && current.draft && !current.canPublish && !emptyScope && <p className="publish-hint">
                 {current.report.publishable ? "Generate or save a current revision before publishing." : "Resolve mandatory conflicts before publishing."}
               </p>}
               {mode === "draft" && preview && <ChangePanel key={preview.key} view={current} target={preview.target} onPreview={executePreview}
                 onCommit={savePreview} onReload={reload} onClose={() => setPreview(null)}/>}
-              <RosterGrid key={month} view={current} onEdit={saveEdit} onChangeRequest={mode === "draft" ? startPreview : undefined}/>
+              {emptyScope ? <div className="panel empty-state">
+                <h2>No active roster scope</h2>
+                <p>Choose an operating month or check effective employment and client dates.</p>
+              </div> : <RosterGrid key={month} view={current} onEdit={saveEdit} onChangeRequest={mode === "draft" ? startPreview : undefined}/>}
               <ConflictPanel view={current}/>
             </> : <div className="panel empty-state">
               <span className="empty-icon"><Icon name="calendar" size={29}/></span>
@@ -191,7 +202,8 @@ export function WorkspaceApp() {
                 "Set process coverage, operating calendars and employee authorizations." : "Manage holidays, verified boundary statuses and group rules."}</p>
             </div>
           </div>
-          {configuration ? <MasterData key={page} page={page} data={configuration} onSave={saveMaster} onReset={reset}/> :
+          {configuration ? <MasterData key={page} page={page} data={configuration} onSave={saveMaster}
+            onPreviewCalendar={current?.baseRunId ? previewCalendar : undefined} onReset={reset}/> :
             <div className="panel empty-state" role="status">Loading configuration…</div>}
         </>}
       </div>

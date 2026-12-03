@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { addDays } from "../engine/dates";
 import type { BackupSelection, Conflict } from "../engine";
-import type { Change, ChangePreview, RosterBase, RosterView } from "../lib/contracts";
+import type { BackupReview, Change, ChangePreview, RosterBase, RosterView } from "../lib/contracts";
 import { asRequestError, ErrorNotice, humanDate, Icon } from "./ui";
 import type { RequestError } from "./ui";
 
 export type ChangeTarget = { kind?: "employee" | "coverage"; employeeId?: string; responsibilityId?: string; date?: string };
-type Reviewed = { change: Change; report: ChangePreview; selected: BackupSelection[] };
+type Reviewed = { change: Change; report: ChangePreview; selected: BackupSelection[]; selectionReview: BackupReview | null };
 const blockReasons: Record<string, string> = {
   CLOSED: "responsibility closed", NO_ACTIVE_BACKUP: "no active backup authorization", NOT_WORKING: "not available to work",
   LOCKED: "historical work locked", DUPLICATE: "already assigned", CAPACITY: "insufficient workload capacity",
@@ -21,7 +21,7 @@ const display = (item?: { actual: number; required: number; isOpen: boolean }) =
 export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClose }: {
   view: RosterView;
   target: ChangeTarget;
-  onPreview: (binding: RosterBase, change: Change) => Promise<ChangePreview>;
+  onPreview: (binding: RosterBase, change: Change, selections?: BackupSelection[]) => Promise<ChangePreview>;
   onCommit: (binding: RosterBase, change: Change, selections: BackupSelection[]) => Promise<void>;
   onReload: () => Promise<void>;
   onClose: () => void;
@@ -40,6 +40,7 @@ export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClo
   const [hasLockWarning, showLockWarning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const result = useRef<HTMLElement>(null);
+  const selectionRequest = useRef(0);
   const stale = error?.code === "STALE_REVISION" || Boolean(reviewed &&
     (reviewed.report.binding.revision !== view.revision || reviewed.report.binding.baseRunId !== view.baseRunId));
   const employee = (id: string) => config.employees.find(row => row.id === id)?.name ?? id;
@@ -60,6 +61,7 @@ export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClo
   }, [reviewedReport]);
 
   function clearReview() {
+    selectionRequest.current++;
     setReviewed(null);
     setError(current => current?.code === "STALE_REVISION" ? current : null);
   }
@@ -80,17 +82,36 @@ export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClo
       setError(asRequestError(new Error("Set an operating status or a staffing minimum.")));
       return;
     }
+    selectionRequest.current++;
     setWorking(true); setError(null); setReviewed(null);
     try {
       const report = await onPreview({ month: view.month, revision: view.revision, baseRunId: view.baseRunId }, change);
       showLockWarning(report.requiresLockAcknowledgement);
-      setReviewed({ change, report, selected: report.suggestedSelections });
+      setReviewed({ change, report, selected: report.suggestedSelections, selectionReview: report.selectionReview });
     } catch (err) { setError(asRequestError(err)); }
     finally { setWorking(false); }
   }
 
-  async function commit(withBackups: boolean) {
+  async function checkSelection(selection: BackupSelection, checked: boolean) {
     if (!reviewed || stale) return;
+    const request = ++selectionRequest.current;
+    const selected = checked ? [...reviewed.selected, selection] :
+      reviewed.selected.filter(item => selectionKey(item) !== selectionKey(selection));
+    setReviewed({ ...reviewed, selected, selectionReview: null });
+    setError(null);
+    try {
+      const response = await onPreview(reviewed.report.binding, reviewed.change, selected);
+      if (request === selectionRequest.current) {
+        setReviewed({ ...reviewed, selected, selectionReview: response.selectionReview });
+      }
+    } catch (err) {
+      if (request === selectionRequest.current) setError(asRequestError(err));
+    }
+  }
+
+  async function commit(withBackups: boolean) {
+    if (!reviewed || stale || (withBackups && !reviewed.selectionReview?.accepted)) return;
+    selectionRequest.current++;
     setWorking(true); setError(null);
     try {
       await onCommit(reviewed.report.binding, reviewed.change, withBackups ? reviewed.selected : []);
@@ -100,7 +121,7 @@ export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClo
 
   async function reload() {
     setWorking(true);
-    try { await onReload(); setReviewed(null); setError(null); }
+    try { await onReload(); selectionRequest.current++; setReviewed(null); setError(null); }
     catch (err) { setError(asRequestError(err)); }
     finally { setWorking(false); }
   }
@@ -182,11 +203,8 @@ export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClo
             const chosen = reviewed.selected.some(row => selectionKey(row) === key);
             return <label key={key} className="check-field backup-choice">
               <input type="checkbox" aria-label={employee(candidate.employeeId) + " for " + label(item.gap.brandProcessId)}
-                checked={chosen} disabled={working || stale || reviewed.report.requiresLockAcknowledgement} onChange={event => {
-                  const checked = event.target.checked;
-                  setReviewed(current => current ? { ...current, selected: checked ? [...current.selected, selection] :
-                    current.selected.filter(row => selectionKey(row) !== key) } : current);
-                }}/>
+                checked={chosen} disabled={working || stale || reviewed.report.requiresLockAcknowledgement}
+                onChange={event => { void checkSelection(selection, event.target.checked); }}/>
               <span><strong>{employee(candidate.employeeId)}</strong><small>{candidate.reasons.join(" ")}</small></span>
             </label>;
           }) : <p className="muted">No safe backup. Review authorized staffing for this responsibility.</p>}
@@ -194,9 +212,18 @@ export function ChangePanel({ view, target, onPreview, onCommit, onReload, onClo
             row.count + " " + (blockReasons[row.reason] ?? row.reason.toLowerCase())).join(" · ")}</small>}
         </fieldset>)}
       </div>}
+      {reviewed.selected.length > 0 && !stale && <div aria-live="polite" aria-atomic="true">
+        {!reviewed.selectionReview ? (!error && <p>Checking selected backups…</p>) : reviewed.selectionReview.accepted ? (
+          <p data-testid="reviewed-backup-missing">
+            {reviewed.selectionReview.metrics.missingHeadcount} missing {reviewed.selectionReview.metrics.missingHeadcount === 1 ? "slot" : "slots"} after selected backups
+          </p>
+        ) : <ul className="cell-errors">
+          {reviewed.selectionReview.conflicts.map(item => <li key={item.key}>{item.message}</li>)}
+        </ul>}
+      </div>}
       <div className="action-buttons">
         <button className="button secondary" disabled={working || stale} onClick={() => { void commit(false); }}>Record change only</button>
-        <button className="button primary" disabled={working || stale || reviewed.report.requiresLockAcknowledgement || reviewed.selected.length === 0}
+        <button className="button primary" disabled={working || stale || !reviewed.selectionReview?.accepted || reviewed.selected.length === 0}
           onClick={() => { void commit(true); }}>Save change and selected backups</button>
       </div>
     </section>}
