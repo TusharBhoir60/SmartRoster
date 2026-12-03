@@ -4,7 +4,7 @@ import { matchingAllocation, toAssignment } from "./constraints";
 import { monday } from "./dates";
 import { assignmentBlock, fillDay } from "./fill";
 import type { DayContext, Prepared } from "./input";
-import { baselineIndex, canonicalPlan, dutyKey, entryKey, fullyLocked, immutableGuard, statusLocked } from "./plan";
+import { baselineIndex, canonicalPlan, dutyKey, entryKey, fullyLocked, immutableGuard, reconcileReleases, statusLocked } from "./plan";
 import type { Guard, PlannedStatus, PrimaryRelease, RosterEntry, RosterPlan, SearchDiagnostics } from "./types";
 
 export interface Draft {
@@ -21,7 +21,7 @@ export function initializeDraft(context: Prepared): Draft {
   const baseline = baselineIndex(context);
   const rows = new Map<string, Map<string, RosterEntry>>();
   const guards = new Map<string, Guard>();
-  const releases = context.input.baseline?.releases.slice() ?? [];
+  const releases = reconcileReleases(context.input.baseline?.releases ?? [], context);
   const baselineBackups = new Map<string, Set<string>>();
   for (const date of context.window.allDates) {
     const day = context.days.get(date)!;

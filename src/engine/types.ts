@@ -13,6 +13,8 @@ export type BrandProcess = Configuration["brandProcesses"][number];
 export type Allocation = Infer<typeof allocationSchema>;
 export type Availability = Infer<typeof availabilitySchema>;
 export type CoverageOverride = Infer<typeof overrideSchema>;
+export type CoverageOverrideKey = Pick<CoverageOverride, "brandId" | "brandProcessId" | "date">;
+export type Holiday = Configuration["holidays"][number];
 export type RosterPlan = Infer<typeof rosterPlanSchema>;
 export type RosterEntry = Infer<typeof entrySchema>;
 export type PlannedStatus = RosterEntry["plannedStatus"];
@@ -52,7 +54,7 @@ export type ConflictCode =
   | "CONSECUTIVE_WORK_LIMIT" | "UNAUTHORIZED_ASSIGNMENT" | "CLOSED_PROCESS_ASSIGNMENT"
   | "DUPLICATE_ASSIGNMENT" | "DUPLICATE_ROSTER_ENTRY" | "MISSING_ROSTER_ENTRY" | "ORPHAN_REFERENCE"
   | "LOCK_VIOLATION" | "INVALID_CONFIGURATION" | "BOUNDARY_CONTEXT_MISSING" | "BOUNDARY_PROVISIONAL"
-  | "PREFERENCE_VIOLATION" | "SEARCH_BUDGET_EXHAUSTED" | "INVALID_PRIMARY_RELEASE" | "NO_DEMAND";
+  | "PREFERENCE_VIOLATION" | "SEARCH_BUDGET_EXHAUSTED" | "INVALID_PRIMARY_RELEASE" | "NO_DEMAND" | "EMPTY_ROSTER_SCOPE";
 export interface Conflict {
   key: string;
   code: ConflictCode;
@@ -114,7 +116,8 @@ export interface BackupCandidate {
 }
 export type ProposedChange =
   | { type: "AVAILABILITY"; event: Availability; acknowledgeLocks?: boolean }
-  | { type: "COVERAGE_OVERRIDE"; override: CoverageOverride }
+  | { type: "COVERAGE_OVERRIDE"; override: CoverageOverride; original?: CoverageOverrideKey }
+  | { type: "HOLIDAY"; holiday: Holiday; originalDate?: BusinessDate }
   | { type: "ALLOCATION"; allocation: Allocation; acknowledgeLocks?: boolean }
   | { type: "OFF_SWAP"; employeeId: string; from: BusinessDate; to: BusinessDate }
   | { type: "ASSIGN_BACKUP"; selection: BackupSelection }

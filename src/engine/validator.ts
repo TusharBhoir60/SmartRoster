@@ -228,8 +228,16 @@ export function validatePrepared(plan: RosterPlan, context: Prepared): Validatio
     }
   }
   const metrics = coverageMetrics(coverage);
-  if (!metrics.requiredProcessDays) issues.push(conflict("NO_DEMAND", [plan.month],
-    "No positive coverage minimums apply in the selected month.", ["Check the configured operating calendars and minimums."], { severity: "WARNING" }));
+  if (!metrics.requiredProcessDays) {
+    const hasScheduledScope = context.window.dates.some(date => context.days.get(date)!.employees.size > 0);
+    if (!hasScheduledScope) {
+      issues.push(conflict("EMPTY_ROSTER_SCOPE", [plan.month], "No active employees or required coverage in the selected month.",
+        ["Choose an operating month or check effective employment and client dates."]));
+    } else {
+      issues.push(conflict("NO_DEMAND", [plan.month], "No positive coverage minimums apply in the selected month.",
+        ["Check the configured operating calendars and minimums."], { severity: "WARNING" }));
+    }
+  }
   const conflicts = sortedConflicts(issues);
   return { conflicts, coverage, metrics, publishable: !conflicts.some(item => item.severity === "ERROR"),
     boundaryComplete: !conflicts.some(item => item.severity === "ERROR" && item.code === "BOUNDARY_CONTEXT_MISSING") };

@@ -1,8 +1,8 @@
 import { addDays, daysBetween } from "./dates";
-import { compare, keyOf } from "./conflicts";
+import { compare, groupBy, keyOf } from "./conflicts";
 import { effectiveWorking, employed, fixedOff, weeklyOffTarget } from "./availability";
 import type { Prepared } from "./input";
-import type { Assignment, PlannedStatus, RosterEntry, RosterPlan } from "./types";
+import type { Assignment, PlannedStatus, PrimaryRelease, RosterEntry, RosterPlan } from "./types";
 
 export const entryKey = (row: { employeeId: string; date: string }) => keyOf(row.employeeId, row.date);
 export const dutyKey = (row: { employeeId: string; date: string; brandProcessId: string }) =>
@@ -19,6 +19,21 @@ export function canonicalPlan(plan: RosterPlan): RosterPlan {
     guards: plan.guards.slice().sort(compareDays),
     releases: plan.releases.slice().sort((a, b) => compareDays(a, b) || compare(a.brandProcessId, b.brandProcessId)),
   };
+}
+
+// A release is an exception to an effective primary authorization. Keep
+// historical releases and leave malformed references for the validator.
+export function reconcileReleases(releases: PrimaryRelease[], context: Prepared): PrimaryRelease[] {
+  if (!releases.length) return [];
+  const people = new Set(context.input.employees.map(row => row.id));
+  const duties = new Set(context.input.brandProcesses.map(row => row.id));
+  const grouped = groupBy(releases, dutyKey);
+  return releases.filter(row => {
+    if (grouped.get(dutyKey(row))!.length > 1 || row.date < context.input.asOfDate || !context.dateSet.has(row.date) ||
+        !people.has(row.employeeId) || !duties.has(row.brandProcessId)) return true;
+    return context.days.get(row.date)?.byEmployee.get(row.employeeId)?.some(
+      allocation => allocation.type === "PRIMARY" && allocation.brandProcessId === row.brandProcessId);
+  });
 }
 
 export function baselineIndex(context: Prepared) {

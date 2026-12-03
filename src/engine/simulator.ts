@@ -7,7 +7,7 @@ import { monday } from "./dates";
 import { assignmentBlock } from "./fill";
 import { prepareInput, schemaConflicts } from "./input";
 import type { Prepared } from "./input";
-import { assignedSignature, canonicalPlan, dutyKey, entryKey, gapKey } from "./plan";
+import { assignedSignature, canonicalPlan, dutyKey, entryKey, gapKey, reconcileReleases } from "./plan";
 import { configurationSchema, proposedChangeSchema, rosterPlanSchema } from "./schemas";
 import type {
   BackupSelection, Conflict, ImpactDiff, ImpactReport, ImpactResult, PlanningInput, ProposedChange, RosterEntry, RosterPlan,
@@ -46,12 +46,35 @@ function safeMutation(plan: RosterPlan, change: ProposedChange, context: Prepare
   const affectedDates = new Set<string>();
   const affectedEmployees = new Set<string>();
   let needsAcknowledgement = false;
+  plan.releases = reconcileReleases(plan.releases, context);
   if (change.type === "AVAILABILITY") {
     input.availability = replace(input.availability, change.event, row => row.id);
   } else if (change.type === "COVERAGE_OVERRIDE") {
-    if (change.override.date < input.asOfDate) return { error: changeError("Historical coverage cannot be changed in an existing roster.", [change.override.date], "LOCK_VIOLATION") };
-    input.overrides = replace(input.overrides, change.override, overrideKey);
-    affectedDates.add(change.override.date);
+    const { override, original } = change;
+    const dates = [override.date, ...(original ? [original.date] : [])];
+    if (dates.some(date => date < input.asOfDate)) return { error: changeError("Historical coverage cannot be changed in an existing roster.", dates, "LOCK_VIOLATION") };
+    if (original) {
+      const source = overrideKey(original);
+      const destination = overrideKey(override);
+      if (!input.overrides.some(row => overrideKey(row) === source)) return { error: changeError("The original date override no longer exists.", [source]) };
+      if (source !== destination && input.overrides.some(row => overrideKey(row) === destination)) {
+        return { error: changeError("A date override already exists at the destination.", [destination]) };
+      }
+      input.overrides = input.overrides.filter(row => overrideKey(row) !== source);
+    }
+    input.overrides = replace(input.overrides, override, overrideKey);
+    dates.forEach(date => affectedDates.add(date));
+  } else if (change.type === "HOLIDAY") {
+    const { holiday, originalDate } = change;
+    if (originalDate && !input.holidays.some(row => row.date === originalDate)) {
+      return { error: changeError("The original holiday no longer exists.", [originalDate]) };
+    }
+    if (originalDate !== holiday.date && input.holidays.some(row => row.date === holiday.date)) {
+      return { error: changeError("A holiday already exists on the destination date.", [holiday.date]) };
+    }
+    input.holidays = [...input.holidays.filter(row => row.date !== originalDate), holiday];
+    if (originalDate) affectedDates.add(originalDate);
+    affectedDates.add(holiday.date);
   } else if (change.type === "ALLOCATION") {
     input.allocations = replace(input.allocations, change.allocation, row => row.id);
   } else if (change.type === "OFF_SWAP") {
@@ -100,6 +123,7 @@ function safeMutation(plan: RosterPlan, change: ProposedChange, context: Prepare
 
   const next = prepareInput(input);
   if (!next.ok) return { errors: next.conflicts };
+  if (change.type === "ALLOCATION") plan.releases = reconcileReleases(plan.releases, next);
   if (change.type === "AVAILABILITY" || change.type === "ALLOCATION") {
     const baseline = new Map(input.baseline?.entries.map(row => [entryKey(row), row]) ?? []);
     for (const date of context.window.allDates) {
@@ -141,7 +165,8 @@ function safeMutation(plan: RosterPlan, change: ProposedChange, context: Prepare
   return { input, affectedDates, affectedEmployees, needsAcknowledgement };
 }
 
-export function simulateChange(initialPlan: unknown, proposal: unknown, initialInput: unknown): ImpactResult {
+export function simulateChange(initialPlan: unknown, proposal: unknown, initialInput: unknown,
+  { suggestBackups = true }: { suggestBackups?: boolean } = {}): ImpactResult {
   const parsed = rosterPlanSchema.safeParse(initialPlan);
   if (!parsed.success) return { ok: false, errors: schemaConflicts(parsed.error, "plan") };
   const change = proposedChangeSchema.safeParse(proposal);
@@ -211,11 +236,11 @@ export function simulateChange(initialPlan: unknown, proposal: unknown, initialI
   });
 
   const gaps = affectedResponsibilities.filter(item => (item.after?.deficit ?? 0) > (item.before?.deficit ?? 0));
-  const backups = gaps.map(gap => recommendPrepared(gap, candidatePlan, candidateContext, candidate));
+  const backups = suggestBackups ? gaps.map(gap => recommendPrepared(gap, candidatePlan, candidateContext, candidate)) : [];
   let resolution = candidatePlan;
   let resolutionReport = candidate;
   const selections: BackupSelection[] = [];
-  if (!mutation.needsAcknowledgement) {
+  if (suggestBackups && !mutation.needsAcknowledgement) {
     for (const gap of gaps) {
       while (selections.length < 200) {
         const current = resolutionReport.coverage.find(row => gapKey(row) === gapKey(gap));
