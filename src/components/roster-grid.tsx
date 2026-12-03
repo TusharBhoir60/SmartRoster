@@ -104,7 +104,7 @@ export function RosterGrid({ view, onEdit, onChangeRequest }: {
       </div>
       {options.length > 0 && <label className="compact-field"><span>{perspective}</span>
         <select aria-label={perspective + " filter"} value={currentFilter} onChange={event => { setFilter(event.target.value); setSelected(null); }}>
-          {perspective !== "Employee" && <option value="">All {perspective.toLowerCase()}s</option>}
+          {perspective !== "Employee" && <option value="">{perspective === "Process" ? "All processes" : `All ${perspective.toLowerCase()}s`}</option>}
           {options.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
         </select></label>}
     </div>
@@ -256,7 +256,9 @@ function CellDetails({ entry, coverage, view, personName, responsibilityName, on
         <option value="add">Add authorized backup</option><option value="remove">Remove assignment</option>
         <option value="swap">Move flexible weekly off</option><option value="unlock">Unlock future draft item</option>
       </select></label>
-      {action === "swap" ? <label>Other date in the same week<input type="date" name="off-date" required min={view.asOfDate} /></label> :
+      {action === "swap" ? <label>Other date in the same week<input type="date" name="off-date" required min={view.asOfDate} />
+        <small className="muted">Moves an unlocked flexible off to another working day in the same week while preserving weekly-off entitlements and streak limits. Fixed offs are managed in Team → Employees.</small>
+      </label> :
         <label>Responsibility<select name="duty" aria-label="Assignment responsibility" required={action !== "unlock"}>
           <option value="">{action === "unlock" ? "Daily status" : "Select a responsibility"}</option>
           {(action === "add" ? addOptions : entry.assignments.filter(item => action !== "unlock" || item.locked)).map(item =>
