@@ -1,0 +1,98 @@
+=== 1. UNAUTHENTICATED HTTP PROBE ===
+{
+  "url": "https://smart-roster-3f6wokp74-team-crazzy1.vercel.app/",
+  "status": 302,
+  "redirectLocationHost": "https://vercel.com/sso-api",
+  "headers": {
+    "cache-control": "no-store, max-age=0",
+    "content-type": "text/plain",
+    "date": "Thu, 03 Dec 2026 19:46:59 GMT",
+    "server": "Vercel",
+    "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+    "x-frame-options": "DENY",
+    "x-robots-tag": "noindex",
+    "x-vercel-id": "bom1::wzxj9-1796327219140-484b35112417"
+  },
+  "bodyPreview": "Protected by Vercel Authentication\nTo access this deployment with an authenticated Vercel CLI, run: vercel curl <deployment-url>\nWith an authorized Vercel MCP connection (https://mcp.vercel.com), call web_fetch_vercel_url with url set to the full deployment URL.\n"
+}
+=== 2. FAVICON PROBE (/favicon.ico) ===
+{"status":302,"redirectLocationHost":"https://vercel.com/sso-api"}
+=== 3. API UNAUTHENTICATED PROBES ===
+{
+  "getWorkspaceStatus": 302,
+  "postBootstrapStatus": 401
+}
+=== 4. FRESH INCOGNITO CHROMIUM BROWSER PROBE ===
+{
+  "navStatus": 200,
+  "finalUrlHostAndPath": "https://vercel.com/login",
+  "title": "Login – Vercel",
+  "bodySnippet": "Skip to content(()=>{try{let a=Number(localStorage.getItem(\"vc-dash-sidebar-width\")||256);if(Number.isNaN(a))return;let b=a<=0?0:Math.max(240,Math.min(a,400));document.documentElement.style.setProperty(\"--raw-sidebar-width\",`${b}px`),b||document.documentElement.classList.add(\"sidebar-collapsed\")}cat",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 403 ()",
+    "Provider's accounts list is empty."
+  ],
+  "pageErrors": [],
+  "appResponses3xxOrHigher": [
+    {
+      "url": "https://smart-roster-3f6wokp74-team-crazzy1.vercel.app/",
+      "status": 302
+    }
+  ],
+  "screenshotSaved": "QA/HOSTED/screenshots/phase1_vercel_auth_blocker.png"
+}
+=== 5. GITHUB PUBLIC REPOSITORY & DEPLOYED RELEASE CHECK ===
+{
+  "repoFullName": "TusharBhoir60/SmartRoster",
+  "isPrivate": false,
+  "defaultBranch": "main",
+  "htmlStatus": 200,
+  "topMainCommits": [
+    {
+      "sha": "10f850e",
+      "msg": "Merge pull request #3 from TusharBhoir60/fix/qa-remediation-and-ui-hardening"
+    },
+    {
+      "sha": "a4f09fb",
+      "msg": "docs(readme): document custom origin env vars and architectural decisions"
+    },
+    {
+      "sha": "1777404",
+      "msg": "fix(ui): add favicon assets, fix process filter typo, and clarify swap guidance"
+    }
+  ],
+  "pullRequests": [
+    {
+      "baseRefName": "fix/qa-remediation-and-ui-hardening",
+      "headRefName": "test/qa-audit-and-release-verification",
+      "mergedAt": "2026-12-03T18:51:55Z",
+      "number": 4,
+      "state": "MERGED",
+      "title": "test(qa): add independent QA oracle, regression suite, and Node 24 release verification"
+    },
+    {
+      "baseRefName": "main",
+      "headRefName": "fix/qa-remediation-and-ui-hardening",
+      "mergedAt": "2026-12-03T18:50:50Z",
+      "number": 3,
+      "state": "MERGED",
+      "title": "fix: remediate QA defects, harden origin & schema validation, and improve UX"
+    },
+    {
+      "baseRefName": "main",
+      "headRefName": "feat/change-workflow-audit-hardening",
+      "mergedAt": "2026-12-03T10:34:12Z",
+      "number": 2,
+      "state": "MERGED",
+      "title": "Feat/change workflow audit hardening"
+    },
+    {
+      "baseRefName": "main",
+      "headRefName": "feat/engine-persistence-and-ui",
+      "mergedAt": "2026-12-03T10:31:37Z",
+      "number": 1,
+      "state": "MERGED",
+      "title": "Feat/engine persistence and UI"
+    }
+  ]
+}
