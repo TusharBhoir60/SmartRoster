@@ -1,0 +1,42 @@
+=== NODE RUNTIME: v24.23.0 ===
+=== DB QUOTA RESET: {"db":"/smartroster_browser_qa","clearedQuota":1,"workspaces":165} ===
+=== UNIFIED CONTINUOUS LIFECYCLE & SERVER RESTART ===
+SERVER1_STARTED_PID: 227441 NODE_VERSION: v24.23.0
+PRE_RESTART_TOKEN_PREFIX: 42d4289f
+PRE_RESTART_FULFILLED: 100% MISSING: 0 E01_DEC16: L
+FAVICON_STATUS: 200
+PRE_RESTART_CONSOLE_ERRORS: []
+PRE_RESTART_PAGE_ERRORS: []
+SERVER1_STOPPED_PID: 227441
+SERVER2_STARTED_PID: 227608
+POST_RESTART_PUB2: {
+  visible: true,
+  fulfilled: '100%',
+  missing: '0',
+  e01Dec16: 'L',
+  sha256Prefix: '50d3e6240b7203cb'
+}
+POST_RESTART_PUB1: {
+  fulfilled: '100%',
+  missing: '0',
+  e01Dec16: 'W',
+  planImmutable: true,
+  sha256Prefix: 'ed140c40aa3b9628'
+}
+POST_RESTART_LIVE: {
+  fulfilled: '100%',
+  missing: '0',
+  e01Dec16: 'L',
+  noMandatoryConflicts: true,
+  sha256Prefix: 'da2d4076675e0fc9'
+}
+POST_RESTART_CONSOLE_ERRORS: []
+POST_RESTART_PAGE_ERRORS: []
+SERVER_RESTART_PERSISTENCE_PASS
+=== SCREENSHOT SHA-256 UNIQUENESS CHECK ===
+QA/evidence/regression/fix_bug03_127_loopback_ok.png: 235142a228f1e121 (189764 bytes)
+QA/evidence/regression/lifecycle_01_generated.png: 35e6ef34529663ed (147588 bytes)
+QA/evidence/regression/lifecycle_11_published1_unchanged.png: ed140c40aa3b9628 (148376 bytes)
+QA/RELEASE/screenshots/restart_01_published2_e01_leave.png: 50d3e6240b7203cb (149583 bytes)
+QA/RELEASE/screenshots/restart_02_published1_e01_working.png: ed140c40aa3b9628 (148376 bytes)
+QA/RELEASE/screenshots/restart_03_live_operations.png: da2d4076675e0fc9 (150133 bytes)
