@@ -2,6 +2,8 @@
 
 SmartRoster plans a month of operations for a team serving several brands. A manager can see who owns each process, which days need coverage and how one person's absence affects several clients. The December 2026 demo has 32 employees in four pods, 25 brands and 41 brand–process responsibilities. A healthy run covers 1,211 required staffing slots across 1,179 process-days.
 
+**Live demo:** [https://smart-roster-bice.vercel.app/](https://smart-roster-bice.vercel.app/) (each incognito visit provisions an isolated 14-day demo workspace on Neon PostgreSQL).
+
 **Try it.** Generate December, publish it, then preview Aarav Rao's leave for Dec 16. Inspect the three affected duties across Juniper Parcel and Cedar Loom. Save the selected backups and compare the repaired draft with the original published version. [Four-minute recording script](docs/20_RELEASE_REPORT.md#four-minute-demonstration) · [Technical approach](APPROACH.md)
 
 ## Run locally

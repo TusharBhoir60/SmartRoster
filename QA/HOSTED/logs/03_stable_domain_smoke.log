@@ -1,0 +1,73 @@
+=== STABLE DOMAIN SMOKE VERIFICATION LOG ===
+{
+  "targetUrl": "https://smart-roster-bice.vercel.app",
+  "timestampUtc": "2026-12-04T05:48:57.811Z",
+  "deployment": {
+    "rootHttpStatus": 200,
+    "finalUrl": "https://smart-roster-bice.vercel.app/",
+    "vercelAuthRequired": false,
+    "faviconStatus": 200,
+    "rootHeaders": {
+      "server": "Vercel",
+      "xVercelId": "bom1::lfzlw-1796363338244-df4dc1236f75",
+      "xVercelCache": "HIT",
+      "xRobotsTag": null
+    },
+    "apiVercelTraceIds": {
+      "bootstrap": "bom1::sin1::qwjnq-1796363352972-9f9b7173c0bc",
+      "configGet": "bom1::sin1::zxvwn-1796363340512-157d310f621a",
+      "generate": "bom1::sin1::69xm5-1796363340691-97bb641b6459",
+      "draftGet": "bom1::sin1::lnzgd-1796363342567-51b58cb7618c",
+      "publish": "bom1::sin1::zpcjz-1796363348861-60ab479a9fb8",
+      "preview": "bom1::sin1::qwjnq-1796363345385-886819311ef1",
+      "commit": "bom1::sin1::sbkxk-1796363346954-5003cedd03d5"
+    }
+  },
+  "bootstrap": {
+    "summaryBannerVisible": true,
+    "cookieFlags": {
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax",
+      "hasExpiry": true,
+      "ttlSecondsApprox": 1209599,
+      "ttlDaysApprox": 14
+    },
+    "bootstrapSetCookieSanitized": null,
+    "apiCacheControl": "private, no-store"
+  },
+  "decemberGeneration": {
+    "requiredHeadcount": 1211,
+    "fulfilledHeadcount": 1211,
+    "missingHeadcount": 0,
+    "fulfilledText": "100%",
+    "missingText": "0",
+    "noMandatoryConflicts": true
+  },
+  "lifecycle": {
+    "previewMissingText": "0 → 3 missing slots",
+    "affectedRows": 3,
+    "draft2E01": "L",
+    "draft2Missing": "0",
+    "draft2Fulfilled": "100%",
+    "pub1E01After": "W",
+    "pub1Immutable": true
+  },
+  "persistence": {
+    "reopenPub2E01": "L",
+    "reopenPub2Fulfilled": "100%",
+    "reopenPub1E01": "W",
+    "consoleErrorsCount": 0,
+    "pageErrorsCount": 0,
+    "badApiCount": 0
+  },
+  "timingsMs": {
+    "coldInitialReadyMs": 2105,
+    "bootstrapWaitMs": 1890,
+    "getConfigMs": 148,
+    "hostedGenerateDecMs": 1907,
+    "hostedWarmReadDecMs": 730,
+    "hostedPreviewE01Ms": 1396,
+    "hostedCommitBackupsMs": 1931
+  }
+}

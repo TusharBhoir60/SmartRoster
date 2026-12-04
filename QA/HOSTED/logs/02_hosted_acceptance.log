@@ -1,0 +1,162 @@
+=== HOSTED ACCEPTANCE VERIFICATION LOG ===
+{
+  "targetUrl": "https://smart-roster-3f6wokp74-team-crazzy1.vercel.app",
+  "timestampUtc": "2026-12-03T20:09:07.766Z",
+  "phase1": {
+    "rootHttpStatus": 200,
+    "finalUrl": "https://smart-roster-3f6wokp74-team-crazzy1.vercel.app/",
+    "vercelAuthRequired": false,
+    "faviconStatus": 200,
+    "rootHeaders": {
+      "server": "Vercel",
+      "xVercelId": "bom1::2pthv-1796328547937-ca53f01c4148",
+      "xVercelCache": "HIT",
+      "xRobotsTag": "noindex",
+      "xPoweredBy": null
+    },
+    "cookiePresent": true,
+    "cookieFlags": {
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax",
+      "hasExpiry": true
+    },
+    "bootstrapSetCookieSanitized": null,
+    "apiCacheControl": "private, no-store",
+    "consoleErrorsAfterNav": [],
+    "pageErrorsAfterNav": [],
+    "http4xx5xxAfterNav": []
+  },
+  "phase2": {
+    "seed": {
+      "employees": 32,
+      "brands": 25,
+      "pods": 4,
+      "brandProcesses": 41,
+      "singlePrimaryBrands": 20,
+      "multiPrimaryBrands": 5,
+      "primaryAllocations": 44,
+      "backupAllocations": 35,
+      "operatingModes": [
+        "ALL_DAYS",
+        "EXCEPT_HOLIDAYS",
+        "EXCEPT_SUNDAYS_HOLIDAYS"
+      ],
+      "holidays": [
+        "2026-12-25",
+        "2027-01-01"
+      ],
+      "availabilityTypes": [
+        "COMP_OFF",
+        "EMPLOYEE_HOLIDAY",
+        "LEAVE"
+      ]
+    },
+    "forms": {
+      "createdPodSwitchedToEdit": true,
+      "invalidDateHttpStatus": 400,
+      "invalidDateCode": "INVALID_INPUT",
+      "invalidDateMessage": "Availability end date must be after the start date.",
+      "preservedNoteValue": "Hosted invalid date check",
+      "brandProcessReadOnlyOnEdit": true
+    }
+  },
+  "phase3": {
+    "days": 31,
+    "employees": 32,
+    "metrics": {
+      "requiredHeadcount": 1211,
+      "fulfilledHeadcount": 1211,
+      "requiredProcessDays": 1179,
+      "fullyCoveredProcessDays": 1179,
+      "uncoveredProcessDays": 0,
+      "completelyUncoveredProcessDays": 0,
+      "missingHeadcount": 0,
+      "headcountFulfillment": 1,
+      "processDayFulfillment": 1
+    },
+    "fulfilledText": "100%",
+    "missingText": "0",
+    "noMandatoryConflicts": true,
+    "has167UiWarnings": true,
+    "reportWarningsCount": 32,
+    "diagnosticsWarningsCount": 135,
+    "combinedUniqueWarningsCount": 167,
+    "warningCounts": {
+      "BOUNDARY_PROVISIONAL": 32,
+      "PRIMARY_ONLY_SHORTAGE": 135
+    },
+    "viewChecks": {
+      "companyRows": 32,
+      "podNorthRows": 9,
+      "brandB21Rows": 3,
+      "processAccRows": 5,
+      "hasAllProcessesLabel": true,
+      "employeeE25Dec9": "L",
+      "employeeE25Dec25": "H"
+    }
+  },
+  "phase4": {
+    "previewMissingText": "0 → 3 missing slots",
+    "affectedRows": 3,
+    "hasJuniperCS": true,
+    "hasJuniperNDR": true,
+    "hasCedarCS": true,
+    "hasKabir": true,
+    "hasNisha": true,
+    "draft2E01Status": "L",
+    "draft2Missing": "0",
+    "draft2Fulfilled": "100%",
+    "draft2NoConflicts": true,
+    "pub1E01After": "W",
+    "pub1Immutable": true,
+    "liveE01Status": "L",
+    "liveMissing": "0",
+    "liveFulfilled": "100%",
+    "afterReloadFulfilled": "100%",
+    "afterReloadE01": "L",
+    "reopenPub2E01": "L",
+    "reopenPub2Fulfilled": "100%",
+    "reopenPub2Missing": "0",
+    "reopenPub1E01": "W"
+  },
+  "phase5": {
+    "distinctWorkspaces": true,
+    "profileASeesProfileBPod": false,
+    "profileBHasProfileALeave": false,
+    "crossOriginPostStatus": 403,
+    "missingOriginPostStatus": 403,
+    "foreignSessionGetStatus": 404,
+    "profileBRevisionAfterPodAdd": 1,
+    "staleCasHttpStatus": 409,
+    "staleCasErrorCode": "STALE_REVISION",
+    "sameOriginVercelWritesWorked": true,
+    "noteOnResponseLeakage": "Session cookies excluded from response JSON and logs; private no-store headers verified.",
+    "profileBUnexpectedPageErrors": [],
+    "profileBConsoleErrorsCount": 1,
+    "profileBConsoleErrors": [
+      "Failed to load resource: the server responded with a status of 400 ()"
+    ]
+  },
+  "phase6": {
+    "febIncompleteBanner": true,
+    "febPublishDisabled": true,
+    "febMissingBoundaryGroup": true,
+    "febSequentialFulfilled": "100%",
+    "febSequentialPublishEnabled": true
+  },
+  "timingsMs": {
+    "coldInitialReadyMs": 12026,
+    "bootstrapWaitMs": 11945,
+    "getConfigMs": 3676,
+    "hostedGenerateDecMs": 16228,
+    "hostedWarmReadDecMs": 5604,
+    "hostedPreviewE01Ms": 5948,
+    "hostedCommitBackupsMs": 18193,
+    "warmReadsProfileBMs": [
+      5493,
+      5486,
+      5433
+    ]
+  }
+}
